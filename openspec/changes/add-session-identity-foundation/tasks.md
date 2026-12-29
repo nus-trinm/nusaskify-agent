@@ -8,9 +8,9 @@
 
 ## 2. Login sessions and identity
 
-- [ ] 2.1 Add the `users` and `sessions` tables and load the four demo users; verify with a test that initializing the database twice still leaves only four users
-- [ ] 2.2 Add `src/controls/identity.py` and the login, logout and me endpoints; verify with `tests/test_session_identity.py` covering the login, user switching, current identity, logout, expiry, restart and stored-token scenarios
-- [ ] 2.3 Add `SESSION_TTL_HOURS` and `SESSION_COOKIE_SECURE` to `.env.example` with comments; verify with tests that change each value and check the session lifetime and the cookie flag
+- [x] 2.1 Add the `users` and `sessions` tables and load the four demo users; verify with a test that initializing the database twice still leaves only four users
+- [x] 2.2 Add `src/controls/identity.py` and the login, logout and me endpoints; verify with `tests/test_session_identity.py` covering the login, user switching, current identity, logout, expiry, restart and stored-token scenarios
+- [x] 2.3 Add `SESSION_TTL_HOURS` and `SESSION_COOKIE_SECURE` to `.env.example` with comments; verify with tests that change each value and check the session lifetime and the cookie flag
 
 ## 3. Apply identity to documents and questions
 

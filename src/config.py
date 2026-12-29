@@ -13,3 +13,5 @@ LLM_BASE_URL = os.getenv('LLM_BASE_URL', '').rstrip('/')
 RETRIEVAL_MIN_SCORE = float(os.getenv('RETRIEVAL_MIN_SCORE', '0.30'))
 CHUNK_THRESHOLD = float(os.getenv('CHUNK_THRESHOLD', '0.55'))
 MAX_CHARS = 1200
+SESSION_TTL_HOURS = float(os.getenv('SESSION_TTL_HOURS', '8'))
+SESSION_COOKIE_SECURE = os.getenv('SESSION_COOKIE_SECURE', 'false').strip().lower() in ('1', 'true', 'yes')
