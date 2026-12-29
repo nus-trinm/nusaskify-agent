@@ -26,7 +26,7 @@
 ## 5. Assignment cases
 
 - [ ] 5.1 Add `tests/test_tc2_ticket_approval.py`; verify one `P3` or `P4` ticket with an ID after approval
-- [ ] 5.2 Add `tests/test_approval_restart.py`, which stops and starts a real server process between the request and the approval, approves twice as dave and counts the tickets; verify that exactly one exists
+- [ ] 5.2 Add `tests/test_tc3_approval_restart.py`, which stops and starts a real server process between the request and the approval, approves twice as dave and counts the tickets; verify that exactly one exists
 
 ## 6. Overall checks
 

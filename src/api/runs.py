@@ -1,4 +1,6 @@
-"""Start a run, and read a run or its trace."""
+"""Start, list and read runs, and approve or reject a proposed ticket."""
+from typing import Literal
+
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
@@ -6,7 +8,10 @@ from src import db, llm
 from src.agent import loop, prompt, tools
 from src.agent.messages import status_message
 from src.agent.router import choose_route
+from src.controls import approval, audit
+from src.controls.check_permission import check_ticket_create
 from src.controls.identity import User, current_user
+from src.controls.rejection import ControlRejected
 from src.rag import answer, retrieval
 from src.tracing import runs
 
@@ -28,19 +33,35 @@ def create_run(request: RunRequest, user: User = Depends(current_user)):
     document_ids = retrieval.allowed_document_ids(user.tenant_id, request.document_ids)
     version = prompt.PROMPT_VERSION if route == 'agent' else answer.PROMPT_VERSION
     run = runs.start_run(user, route, version, len(request.message))
+    try:
+        result = _execute(run, route, user, request.message, document_ids)
+    except Exception:
+        # Also reached when saving the outcome fails, so a run is never left open.
+        runs.finish_run(run.id, 'failed', 'internal_error')
+        raise
+    return {**_describe(runs.get_visible_run(run.id, user)), **result}
+
+
+def _execute(run, route, user, message, document_ids):
+    """Run the chosen route and save its outcome. Returns the fields that are not saved with the run."""
     result = {}
     try:
         with runs.activate(run):
             if route == 'agent':
-                outcome = loop.run_agent(request.message, tools.Toolbox(user.tenant_id, document_ids))
+                # Before the model is called, so a blocked request costs nothing.
+                check_ticket_create(user)
+                outcome = loop.run_agent(message, tools.Toolbox(user.tenant_id, document_ids))
                 result = {'agent_message': outcome.agent_message}
             else:
-                outcome, result = _answer(user, request.message, document_ids)
-    except Exception:
-        runs.finish_run(run.id, 'failed', 'internal_error')
-        raise
-    runs.finish_run(run.id, outcome.status, outcome.reason, outcome.proposal, outcome.source_chunk_ids)
-    return {**_describe(runs.get_visible_run(run.id, user)), **result}
+                outcome, result = _answer(user, message, document_ids)
+    except ControlRejected as rejection:
+        approval.store_rejection(run.id, user, rejection)
+        return {}
+    if outcome.status == 'waiting_approval':
+        approval.store_proposal(run.id, user, outcome.proposal, outcome.source_chunk_ids)
+    else:
+        runs.finish_run(run.id, outcome.status, outcome.reason, outcome.source_chunk_ids)
+    return result
 
 
 def _answer(user, question, document_ids):
@@ -56,6 +77,13 @@ def _answer(user, question, document_ids):
                      'citations': result['citations'], 'chunks': result['chunks']}
 
 
+@router.get('/api/agent/runs')
+def list_runs(status: Literal['running', 'waiting_approval', 'completed', 'rejected', 'escalated', 'failed'] | None = None,
+              user: User = Depends(current_user)):
+    """List up to 50 runs: all runs of the tenant for a lead, otherwise the user's own."""
+    return [_describe(run) for run in runs.list_visible_runs(user, status)]
+
+
 @router.get('/api/agent/runs/{run_id}')
 def get_run(run_id: str, user: User = Depends(current_user)):
     return _describe(_visible_run(run_id, user))
@@ -68,6 +96,24 @@ def get_trace(run_id: str, user: User = Depends(current_user)):
     return {'run': _describe(run), 'steps': steps, 'totals': runs.totals(steps)}
 
 
+@router.get('/api/agent/runs/{run_id}/audit')
+def get_audit(run_id: str, user: User = Depends(current_user)):
+    return audit.read(_visible_run(run_id, user)['id'])
+
+
+@router.post('/api/agent/runs/{run_id}/approve')
+def approve_run(run_id: str, user: User = Depends(current_user)):
+    """Create the proposed ticket. Repeating the request returns the same ticket."""
+    approval.approve(_visible_run(run_id, user), user)
+    return _describe(_visible_run(run_id, user))
+
+
+@router.post('/api/agent/runs/{run_id}/reject')
+def reject_run(run_id: str, user: User = Depends(current_user)):
+    approval.reject(_visible_run(run_id, user), user)
+    return _describe(_visible_run(run_id, user))
+
+
 def _visible_run(run_id, user):
     run = runs.get_visible_run(run_id, user)
     if not run:
@@ -76,14 +122,19 @@ def _visible_run(run_id, user):
 
 
 def _describe(run):
-    """Add the status message and the documents behind the result."""
+    """Add the status message, the approval and the documents behind the result."""
     run = dict(run)
     chunk_ids = run.pop('source_chunk_ids')
     placeholders = ','.join('?' for _ in chunk_ids)
     with db.connect() as conn:
-        rows = conn.execute(f'''SELECT DISTINCT d.id, d.title, d.version FROM chunks c JOIN documents d ON d.id=c.document_id
-                                WHERE d.tenant_id=? AND c.id IN ({placeholders}) ORDER BY d.id''',
-                            (run['tenant_id'], *chunk_ids)).fetchall()
-    run['message'] = status_message(run['route'], run['status'], run['reason'])
-    run['documents'] = [dict(row) for row in rows]
+        # SQLite can reuse the ID of a deleted passage, so ignore documents uploaded after the run started.
+        rows = conn.execute(f'''SELECT c.id AS chunk_id, d.id, d.title, d.version FROM chunks c JOIN documents d ON d.id=c.document_id
+                                WHERE d.tenant_id=? AND d.created_at<=? AND c.id IN ({placeholders}) ORDER BY d.id''',
+                            (run['tenant_id'], run['created_at'], *chunk_ids)).fetchall()
+    documents = {row['id']: {'id': row['id'], 'title': row['title'], 'version': row['version']} for row in rows}
+    run['documents'] = list(documents.values())
+    run['sources_missing'] = len(rows) < len(chunk_ids)
+    run['approval'] = approval.get_approval(run['id'])
+    run['ticket_id'] = run['approval']['ticket_id'] if run['approval'] else None
+    run['message'] = status_message(run['route'], run['status'], run['reason'], run['ticket_id'], audit.block_message(run['id']))
     return run

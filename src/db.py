@@ -17,6 +17,8 @@ def connect():
     conn = sqlite3.connect(config.DB_PATH, timeout=30)
     conn.row_factory = sqlite3.Row
     conn.execute('PRAGMA foreign_keys=ON')
+    # Lets the audit log triggers also stop INSERT OR REPLACE.
+    conn.execute('PRAGMA recursive_triggers=ON')
     return conn
 
 
@@ -57,6 +59,20 @@ def init_db():
           name TEXT NOT NULL, latency_ms REAL NOT NULL, input_tokens INTEGER, output_tokens INTEGER,
           tokens_estimated INTEGER NOT NULL DEFAULT 0, cost REAL, chunk_ids TEXT NOT NULL DEFAULT '[]',
           error TEXT, summary TEXT NOT NULL DEFAULT '', PRIMARY KEY (run_id, step));
+        CREATE TABLE IF NOT EXISTS approvals (
+          run_id TEXT PRIMARY KEY REFERENCES agent_runs(id), requested_by TEXT NOT NULL, requested_at TEXT NOT NULL,
+          decision TEXT CHECK (decision IN ('approved','rejected')), decided_by TEXT, decided_at TEXT, ticket_id TEXT);
+        CREATE TABLE IF NOT EXISTS tickets (
+          id TEXT PRIMARY KEY, idempotency_key TEXT NOT NULL UNIQUE, tenant_id TEXT NOT NULL, requested_by TEXT NOT NULL,
+          title TEXT NOT NULL, priority TEXT NOT NULL, assignee TEXT NOT NULL, created_at TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS audit_log (
+          id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT NOT NULL, actor TEXT NOT NULL, tenant_id TEXT NOT NULL,
+          run_id TEXT NOT NULL, event TEXT NOT NULL, detail TEXT NOT NULL);
+        CREATE INDEX IF NOT EXISTS audit_run ON audit_log(run_id);
+        CREATE TRIGGER IF NOT EXISTS audit_log_no_update BEFORE UPDATE ON audit_log
+          BEGIN SELECT RAISE(ABORT, 'audit_log is append-only'); END;
+        CREATE TRIGGER IF NOT EXISTS audit_log_no_delete BEFORE DELETE ON audit_log
+          BEGIN SELECT RAISE(ABORT, 'audit_log is append-only'); END;
         ''')
         conn.executemany('INSERT OR IGNORE INTO users(username,tenant_id,role) VALUES(?,?,?)', DEMO_USERS)
 
