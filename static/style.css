@@ -227,6 +227,7 @@ dd {
     margin: 0;
     overflow-wrap: anywhere;
 }
+#run-masked,
 #agent-message {
     border-left: 3px solid #d9a441;
     padding-left: 12px;

@@ -1,4 +1,5 @@
 """Value control: a proposed ticket must match the tenant's rules exactly."""
+from src.controls.mask_sensitive import mask_known_formats
 from src.controls.rejection import ControlRejected
 from src.controls.ticket_policy import policy_for
 
@@ -16,6 +17,8 @@ def check_ticket_args(tenant_id, args):
     title = args['title']
     if not title.strip() or len(title) > MAX_TITLE_LENGTH or not title.isprintable():
         problems.append(f'title must be one line of at most {MAX_TITLE_LENGTH} characters')
+    if mask_known_formats(title).found:
+        problems.append('title must not contain a card number or key')
     if problems:
         raise ControlRejected('check_ticket_args', 'args_not_allowed',
                               f"The proposed ticket was blocked: {'; '.join(problems)}.", proposal=args)

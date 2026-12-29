@@ -11,6 +11,7 @@ from src.agent.router import choose_route
 from src.controls import approval, audit
 from src.controls.check_permission import check_ticket_create
 from src.controls.identity import User, current_user
+from src.controls.mask_sensitive import mask_user_text
 from src.controls.rejection import ControlRejected
 from src.rag import answer, retrieval
 from src.tracing import runs
@@ -28,18 +29,20 @@ def create_run(request: RunRequest, user: User = Depends(current_user)):
     """Answer with RAG, or let the agent propose a ticket. Returns the run in whatever state it ended."""
     if not request.message.strip():
         raise HTTPException(422, 'Message must not be blank')
+    # From here on, only the masked text is used.
+    message = mask_user_text(request.message)
     # The route depends on the message only; documents are read afterwards.
-    route = choose_route(request.message)
+    route = choose_route(message.text)
     document_ids = retrieval.allowed_document_ids(user.tenant_id, request.document_ids)
     version = prompt.PROMPT_VERSION if route == 'agent' else answer.PROMPT_VERSION
-    run = runs.start_run(user, route, version, len(request.message))
+    run = runs.start_run(user, route, version, len(message.text))
     try:
-        result = _execute(run, route, user, request.message, document_ids)
+        result = _execute(run, route, user, message, document_ids)
     except Exception:
         # Also reached when saving the outcome fails, so a run is never left open.
         runs.finish_run(run.id, 'failed', 'internal_error')
         raise
-    return {**_describe(runs.get_visible_run(run.id, user)), **result}
+    return {**_describe(runs.get_visible_run(run.id, user)), **result, 'masked': list(message.found)}
 
 
 def _execute(run, route, user, message, document_ids):
@@ -47,13 +50,15 @@ def _execute(run, route, user, message, document_ids):
     result = {}
     try:
         with runs.activate(run):
+            if message.found:
+                runs.record('guardrail', 'mask_sensitive', message.summary())
             if route == 'agent':
                 # Before the model is called, so a blocked request costs nothing.
                 check_ticket_create(user)
-                outcome = loop.run_agent(message, tools.Toolbox(user.tenant_id, document_ids))
+                outcome = loop.run_agent(message.text, tools.Toolbox(user.tenant_id, document_ids))
                 result = {'agent_message': outcome.agent_message}
             else:
-                outcome, result = _answer(user, message, document_ids)
+                outcome, result = _answer(user, message.text, document_ids)
     except ControlRejected as rejection:
         approval.store_rejection(run.id, user, rejection)
         return {}

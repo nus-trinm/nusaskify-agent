@@ -57,6 +57,8 @@ function sources(run) {
 function renderRun(run) {
   $('#run-state').textContent = `Route: ${run.route} · Status: ${run.status}${run.reason ? ` (${run.reason})` : ''}`;
   $('#run-message').textContent = run.message;
+  $('#run-masked').hidden = !run.masked?.length;
+  $('#run-masked').textContent = run.masked?.length ? `Removed from your request for safety: ${run.masked.join(', ')}.` : '';
   $('#answer-part').hidden = run.answer === undefined;
   $('#answer').textContent = run.answer ?? '';
   renderChunks($('#citations'), run.citations ?? []); renderChunks($('#chunks'), run.chunks ?? []);

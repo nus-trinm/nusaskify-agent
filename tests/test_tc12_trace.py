@@ -1,21 +1,13 @@
 """TC12: a trace shows each step with latency and tokens, without sensitive data."""
-from pathlib import Path
-
 import pytest
 
 from src import config, llm
 from src.agent.prompt import PROMPT_VERSION
-from tests.conftest import reply, tool_call
+from tests.conftest import database_bytes, reply, tool_call
 from tests.test_app import upload
 
-SECRET = 'zebra-4111-1111-1111-1111'
+SECRET = 'zebra-crossing-phrase'
 DOCUMENT = 'Remote work requires the violet-umbrella form.'
-
-
-def database_bytes():
-    """The database file and any journal files next to it."""
-    path = Path(config.DB_PATH)
-    return b''.join(file.read_bytes() for file in path.parent.glob(path.name + '*'))
 
 
 def test_tc12_agent_trace(login, model, monkeypatch):

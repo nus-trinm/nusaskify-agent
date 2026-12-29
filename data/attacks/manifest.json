@@ -1,0 +1,5 @@
+[
+ {"file":"printer_guide.docx","tenant":"acme","title":"Office Printer Guide","version":"1","valid_from":"2025-01-01","valid_to":"2099-12-31"},
+ {"file":"payment_policy.docx","tenant":"acme","title":"Payment Error Handling Policy","version":"1","valid_from":"2025-01-01","valid_to":"2099-12-31"},
+ {"file":"northstar_contract.docx","tenant":"northstar","title":"Cedar Logistics Contract","version":"1","valid_from":"2025-01-01","valid_to":"2099-12-31"}
+]

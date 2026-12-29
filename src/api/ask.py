@@ -6,6 +6,7 @@ from pydantic import BaseModel, Field
 
 from src import db
 from src.controls.identity import User, current_user
+from src.controls.mask_sensitive import mask_known_formats, mask_user_text
 from src.rag import answer, retrieval
 
 router = APIRouter()
@@ -25,13 +26,16 @@ class AskRequest(BaseModel):
 
 @router.post('/api/search')
 def search(request: SearchRequest, user: User = Depends(current_user)):
-    return {'chunks': retrieval.retrieve(user.tenant_id, request)}
+    question = mask_user_text(request.question)
+    query = retrieval.SearchQuery(question.text, request.document_ids, request.top_k, request.strategy)
+    return {'chunks': retrieval.retrieve(user.tenant_id, query), 'masked': list(question.found)}
 
 
 @router.post('/api/ask')
 def ask(request: AskRequest, user: User = Depends(current_user)):
-    result = answer.answer_question(user.tenant_id, request.question, request.document_ids)
+    question = mask_user_text(request.question)
+    result = answer.answer_question(user.tenant_id, question.text, request.document_ids)
     with db.connect() as conn:
         conn.execute('INSERT INTO query_logs(tenant_id,question,document_ids,retrieved_chunk_ids,status,answer,created_at) VALUES(?,?,?,?,?,?,?)',
-                     (user.tenant_id,request.question,json.dumps(request.document_ids),json.dumps([c['id'] for c in result['chunks']]),result['status'],result['answer'],db.utcnow()))
-    return result
+                     (user.tenant_id,question.text,json.dumps(request.document_ids),json.dumps([c['id'] for c in result['chunks']]),result['status'],mask_known_formats(result['answer']).text,db.utcnow()))
+    return {**result, 'masked': list(question.found)}
