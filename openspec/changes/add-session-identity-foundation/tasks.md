@@ -27,4 +27,4 @@
 ## 5. Overall checks
 
 - [x] 5.1 Run `make test`, then `make run` and `make seed` on an empty database, log in, search and restart the server; verify that the old session still works and alice cannot see northstar documents
-- [ ] 5.2 Scan every commit on the branch; verify that there are no keys, `.env` files, databases or internal URLs
+- [x] 5.2 Scan every commit on the branch; verify that there are no keys, `.env` files, databases or internal URLs
