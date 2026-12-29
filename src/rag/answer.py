@@ -4,7 +4,7 @@ import re
 
 from fastapi import HTTPException
 
-from src import config, llm
+from src import llm
 from src.rag import retrieval
 from src.tracing import runs
 
@@ -19,8 +19,7 @@ def answer_question(tenant_id, question, document_ids):
     chunks = retrieval.retrieve(tenant_id, retrieval.SearchQuery(question, document_ids))
     # Gate on the best match, but pass the whole retrieved set: a relevant
     # supporting passage may rank below a less relevant high-scoring chunk.
-    has_match = bool(chunks and chunks[0]['score'] >= config.RETRIEVAL_MIN_SCORE)
-    text, ids = generate(question, chunks) if has_match else ('not enough information', [])
+    text, ids = generate(question, chunks) if retrieval.is_relevant(chunks) else ('not enough information', [])
     return {'status': 'answered' if ids else 'not_enough_information', 'answer': text,
             'citations': [c for c in chunks if c['id'] in ids], 'chunks': chunks}
 

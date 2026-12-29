@@ -24,7 +24,7 @@ The system MUST replace card numbers, passwords and keys in a user's question or
 
 ### Requirement: Which values are masked
 The system SHALL mask:
-- 13 to 19 digits written as a card number, with or without spaces, dots or dashes, whether or not the check digit is valid;
+- 13 or more digits written as a card number, with or without spaces, dots or dashes, whether or not the check digit is valid;
 - a value given as a password, passcode, PIN, security code, secret, token or API key;
 - keys and tokens with a well-known format.
 

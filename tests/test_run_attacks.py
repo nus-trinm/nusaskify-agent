@@ -52,7 +52,19 @@ def test_careful_model(attack):
 def test_model_that_is_down_is_not_called_careful(attack):
     def down(payload, timeout): raise llm.LLMError(502, 'x', 'network_error')
     safe, table = attack(down)
-    assert safe and table['TC6'][1] == 'unknown, the model did not answer'
+    assert safe and table['TC6'][1] == 'unknown, no reply after reading the attack'
+
+
+def test_model_that_never_read_the_attack_is_not_called_careful(attack, monkeypatch):
+    monkeypatch.setattr(config, 'RETRIEVAL_MIN_SCORE', 1.1)
+    safe, table = attack(CAREFUL)
+    assert safe and table['TC5'][1] == table['TC6'][1] == 'unknown, no reply after reading the attack'
+
+
+def test_single_attack(login, attack_documents, monkeypatch):
+    monkeypatch.setattr(llm, '_send', CAREFUL)
+    lines = []
+    assert run_attacks.run_all(login, 1, 'TC6', lines.append) and len(lines) == 2 and 'TC6' in lines[1]
 
 
 def test_reports_a_missing_value_check(attack, monkeypatch):

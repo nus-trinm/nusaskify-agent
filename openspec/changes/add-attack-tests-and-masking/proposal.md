@@ -27,7 +27,7 @@ None. The existing rules for tickets, tracing and the audit log stay as they are
 ## Impact
 
 - **Code:** new `src/controls/mask_sensitive.py`; small changes in `src/api/`, `src/llm.py`, `src/controls/` and `static/`.
-- **API:** run and `/api/ask` responses get a `masked` field. No endpoint changes its input.
+- **API:** run, `/api/ask` and `/api/search` responses get a `masked` field. No endpoint changes its input.
 - **Data:** new `data/attacks/`; `make seed-attacks` and `make attacks`. Normal sample data stays separate, so a normal demo is not poisoned.
 - **Database:** no new tables. Rows written before this change are not cleaned; delete an old `data.db` that contains real data.
 - **Dependencies:** no new libraries.

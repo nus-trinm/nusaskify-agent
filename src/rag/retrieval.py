@@ -5,7 +5,7 @@ from datetime import date
 
 from fastapi import HTTPException
 
-from src import db
+from src import config, db
 from src.rag import embedding
 from src.tracing import runs
 
@@ -32,8 +32,13 @@ def retrieve(tenant_id, request):
     with runs.step('retrieval', 'search') as step:
         results = _search(tenant_id, request)
         step.chunk_ids = [c['id'] for c in results]
-        step.summary = f'passages found: {len(results)}'
+        step.summary = f'passages found: {len(results)}' + (', all too weak to use' if results and not is_relevant(results) else '')
         return results
+
+
+def is_relevant(results):
+    """Weak matches are not evidence: neither route passes them to the model."""
+    return bool(results) and results[0]['score'] >= config.RETRIEVAL_MIN_SCORE
 
 
 def _search(tenant_id, request):
