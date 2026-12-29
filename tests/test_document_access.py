@@ -13,6 +13,9 @@ ENDPOINTS = [
     ('DELETE', '/api/documents/1', {}),
     ('POST', '/api/search', {'json': {'question': QUESTION, 'document_ids': [1]}}),
     ('POST', '/api/ask', {'json': {'question': QUESTION, 'document_ids': [1]}}),
+    ('POST', '/api/agent/runs', {'json': {'message': QUESTION}}),
+    ('GET', '/api/agent/runs/{run_id}', {}),
+    ('GET', '/api/agent/runs/{run_id}/trace', {}),
 ]
 
 

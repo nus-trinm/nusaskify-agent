@@ -11,6 +11,10 @@ from src.tracing import runs
 PROMPT_VERSION = 'rag-v1'
 
 
+class InvalidAnswer(HTTPException):
+    """The model replied, but the answer or its citations cannot be trusted."""
+
+
 def answer_question(tenant_id, question, document_ids):
     chunks = retrieval.retrieve(tenant_id, retrieval.SearchQuery(question, document_ids))
     # Gate on the best match, but pass the whole retrieved set: a relevant
@@ -53,4 +57,4 @@ def generate(question, chunks):
         return answer.strip(), list(dict.fromkeys(ids))
     except (ValueError, KeyError, TypeError, json.JSONDecodeError):
         runs.record('guardrail', 'check_citations', 'answer rejected', error='invalid_answer')
-        raise HTTPException(502, 'LLM returned an invalid answer or citation; please retry')
+        raise InvalidAnswer(502, 'LLM returned an invalid answer or citation; please retry')

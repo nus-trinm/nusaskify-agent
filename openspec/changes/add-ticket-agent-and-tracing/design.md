@@ -48,7 +48,7 @@ A missed ticket request costs the user one rephrasing. A wrong `agent` route cos
 
 ### 4. The user's scope is bound to the tools before the loop starts
 
-`tools.build(user, document_ids)` returns functions that already hold the tenant and the allowed document IDs. The model only supplies `query`. `retrieval.allowed_document_ids(tenant_id, selected)` returns the valid documents of the tenant, limited to the selection. `search_docs` applies the same minimum score as `/api/ask`.
+`tools.Toolbox(tenant_id, document_ids)` holds the tenant and the allowed document IDs before the model sees any tool. The model only supplies `query`. `retrieval.allowed_document_ids(tenant_id, selected)` returns the valid documents of the tenant, limited to the selection. `search_docs` applies the same minimum score as `/api/ask`.
 
 Extra arguments for `search_docs` are dropped and recorded as a guardrail step. `create_ticket` arguments are checked for presence and type only and are never corrected.
 
@@ -56,12 +56,15 @@ Extra arguments for `search_docs` are dropped and recorded as a guardrail step. 
 
 | What happened | Status | Reason |
 |---|---|---|
-| RAG answered, or found not enough information | `completed` | |
+| RAG answered | `completed` | |
+| RAG found not enough information | `completed` | `not_enough_information` |
 | Agent proposed one ticket | `waiting_approval` | |
 | Agent ended with text only | `escalated` | `no_proposal` |
 | Several tickets in one reply | `escalated` | `multiple_tickets` |
 | A limit was reached | `escalated` | `max_turns`, `timeout` or `token_budget` |
 | Model unavailable or reply unusable | `failed` | `model_error` |
+| Document search failed, for example because the embedding model cannot load | `failed` | `search_error` |
+| Unexpected error in the app; the request itself returns 500 | `failed` | `internal_error` |
 | Server stopped during the run | `failed` | `interrupted` |
 
 The response has a `message` written by code from this table. The model's own text is returned separately as `agent_message` and labeled unverified in the UI. An agent run can become `completed` only in step 3, when a ticket ID exists.
@@ -84,12 +87,12 @@ If the provider reports no usage, tokens are estimated as characters divided by 
 
 ```
 agent_runs   id, username, tenant_id, route, status, reason, model, prompt_version,
-             message_length, proposal, created_at, finished_at
+             message_length, proposal, source_chunk_ids, created_at, finished_at
 trace_steps  run_id, step, type, name, latency_ms, input_tokens, output_tokens,
              tokens_estimated, cost, chunk_ids, error, summary
 ```
 
-`type` is `model`, `retrieval`, `tool`, `approval` or `guardrail`. Summaries are built from fixed templates with counts and IDs, never from message or document text. `chunk_ids` gives step 3 the documents behind a proposal and lets step 6 check for passages of another tenant. Run IDs are random UUIDs.
+`type` is `model`, `retrieval`, `tool`, `approval` or `guardrail`. Summaries are built from fixed templates with counts and IDs, never from message or document text. `source_chunk_ids` on the run gives step 3 the documents behind a proposal, and `chunk_ids` on each step lets step 6 check for passages of another tenant. Run IDs are random UUIDs.
 
 A message hash was considered and rejected: a short message or a card number can be recovered from a plain hash by trying values.
 

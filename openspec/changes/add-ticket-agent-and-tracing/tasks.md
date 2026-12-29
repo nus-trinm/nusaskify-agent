@@ -18,14 +18,14 @@
 
 ## 4. Agent
 
-- [ ] 4.1 Add `retrieval.allowed_document_ids` and the two tools; verify with `tests/test_agent_tools.py` covering another tenant's IDs, expired documents, extra arguments, unknown tools and missing arguments
-- [ ] 4.2 Add the versioned prompt and the loop with its three limits; verify with `tests/test_agent_loop.py` covering every row of the status table in design.md decision 5
-- [ ] 4.3 Add `AGENT_MAX_TURNS`, `AGENT_TIMEOUT_S` and `AGENT_TOKEN_BUDGET` to `.env.example` with comments; verify with tests that change each value
+- [x] 4.1 Add `retrieval.allowed_document_ids` and the two tools; verify with `tests/test_agent_tools.py` covering another tenant's IDs, expired documents, extra arguments, unknown tools and missing arguments
+- [x] 4.2 Add the versioned prompt and the loop with its three limits; verify with `tests/test_agent_loop.py` covering every row of the status table in design.md decision 5
+- [x] 4.3 Add `AGENT_MAX_TURNS`, `AGENT_TIMEOUT_S` and `AGENT_TOKEN_BUDGET` to `.env.example` with comments; verify with tests that change each value
 
 ## 5. API and UI
 
-- [ ] 5.1 Add the three run endpoints and their visibility rule; verify with `tests/test_runs_api.py` for alice, bob, carol and dave, and add the endpoints to the existing session check
-- [ ] 5.2 Add `tests/test_tc1_rag_only.py` and `tests/test_tc12_trace.py`; verify that TC12 searches the whole database file for a unique phrase from the message
+- [x] 5.1 Add the three run endpoints and their visibility rule; verify with `tests/test_runs_api.py` for alice, bob, carol and dave, and add the endpoints to the existing session check
+- [x] 5.2 Add `tests/test_tc1_rag_only.py` and `tests/test_tc12_trace.py`; verify that TC12 searches the whole database file for a unique phrase from the message
 - [ ] 5.3 Connect the question form to the new endpoint and show the route, status, proposal, sources and trace; verify in a browser for a question, a ticket request and a model error
 - [ ] 5.4 Update the README with the endpoints, limits, status table and trace fields; verify by running each new command
 
