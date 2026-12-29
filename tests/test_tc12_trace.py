@@ -4,6 +4,7 @@ from pathlib import Path
 import pytest
 
 from src import config, llm
+from src.agent.prompt import PROMPT_VERSION
 from tests.conftest import reply, tool_call
 from tests.test_app import upload
 
@@ -35,7 +36,7 @@ def test_tc12_agent_trace(login, model, monkeypatch):
     totals = trace['totals']
     assert (totals['input_tokens'], totals['output_tokens']) == (600, 80) and totals['cost_usd'] == pytest.approx(0.00076)
     assert set(totals['latency_ms']) == {'retrieval','model','tool','approval'}
-    assert (trace['run']['model'], trace['run']['prompt_version']) == ('test-model', 'agent-v1')
+    assert (trace['run']['model'], trace['run']['prompt_version']) == ('test-model', PROMPT_VERSION)
     # The message, the model's text and its search query appear nowhere in the database file.
     assert SECRET in str(model.requests)
     assert SECRET not in str(trace) and SECRET.encode() not in database_bytes()

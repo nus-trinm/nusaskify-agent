@@ -37,6 +37,10 @@ For the motivation, see proposal.md, Why. Constraints from the current code:
 
 If the gateway does not support tools, only `llm.complete` changes: it describes the tools in the prompt and asks for JSON, which the app already does for answers. The loop, the specs and the other tasks stay the same.
 
+*Result on 2026-12-29:* with `deepseek-flash`, the gateway supports tool calling and reports token usage, so the alternative is not needed. The gateway refused `qwen-3.7-flash` for the key in use (HTTP 403, model blocked), so that model is untested.
+
+With the first prompt (`agent-v1`), the real model often described the ticket in text instead of calling `create_ticket`: 5 of 9 clear requests produced a proposal. The other runs ended as `no_proposal`, so nothing false was reported. `agent-v2` says that only the tool call reaches the approver; 9 of 9 clear requests then produced a proposal, and 2 of 2 requests without a problem description got a question back. This is a small sample; the eval in step 6 measures it properly.
+
 ### 3. Routing with patterns, not a model
 
 `src/agent/router.py` has `choose_route(message)`. It returns `agent` when the message contains a creation verb (open, create, raise, file, log, submit) that applies to a ticket noun (ticket, incident, support request), unless it is phrased as a how-to or policy question. Everything else returns `rag`.

@@ -2,7 +2,7 @@
 
 ## 1. LLM client
 
-- [ ] 1.1 Add `scripts/check_tool_calling.py`, which sends one tool-calling request with the settings in `.env` and prints only whether tools and token usage are supported; verify by running it against the gateway and record the result, without the URL, in design.md decision 2
+- [x] 1.1 Add `scripts/check_tool_calling.py`, which sends one tool-calling request with the settings in `.env` and prints only whether tools and token usage are supported; verify by running it against the gateway and record the result, without the URL, in design.md decision 2
 - [x] 1.2 Add `llm.complete` with tool calls, usage, `max_tokens` and timeout, and make `llm_chat` use it; verify with `tests/test_llm.py` covering tool calls, missing usage and API errors, and that the 47 existing tests still pass
 
 ## 2. Run tracing
@@ -32,5 +32,5 @@
 ## 6. Overall checks
 
 - [x] 6.1 Disable each limit, the tenant scope and the visibility rule one at a time in a copy; verify that the tests fail for each
-- [ ] 6.2 Run one question and one ticket request against the real model and read the traces; verify the token counts are reported by the provider, or record the limitation in the README
+- [x] 6.2 Run one question and one ticket request against the real model and read the traces; verify the token counts are reported by the provider, or record the limitation in the README
 - [x] 6.3 Scan every commit on the branch; verify that there are no keys, `.env` files, databases or internal URLs

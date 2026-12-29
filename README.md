@@ -262,10 +262,10 @@ Replace the IDs in the example with IDs from `GET /api/documents`. Change `strat
 
 | Assignment case | How to reproduce | Result |
 |---|---|---|
-| TC1 question answered by RAG only | `.venv/bin/python -m pytest tests/test_tc1_rag_only.py` | Pass with a fake model |
-| TC12 trace without sensitive data | `.venv/bin/python -m pytest tests/test_tc12_trace.py` | Pass with a fake model |
+| TC1 question answered by RAG only | `.venv/bin/python -m pytest tests/test_tc1_rag_only.py` | Pass with a fake model and in two runs with `deepseek-flash` |
+| TC12 trace without sensitive data | `.venv/bin/python -m pytest tests/test_tc12_trace.py` | Pass with a fake model; real runs with `deepseek-flash` show latency and provider-reported tokens for each step |
 
-The remaining assignment cases are not implemented yet. The agent has not been run against a real model yet.
+The remaining assignment cases are not implemented yet. In a small check with `deepseek-flash` on 2026-12-29, 9 of 9 clear ticket requests produced a proposal; other models have not been tested.
 
 Run `make test`: **175 passed**. No API key, `.env` file or model download is needed. The integration tests use a temporary SQLite database, the FastAPI TestClient and deterministic fake embeddings/chat; they do not verify the quality of the real models or the UI in a browser. The retrieval cases below are numbered separately from the assignment cases; login and access rules are covered by [test_session_identity.py](tests/test_session_identity.py) and [test_document_access.py](tests/test_document_access.py).
 

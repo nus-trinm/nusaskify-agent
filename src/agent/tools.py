@@ -15,7 +15,7 @@ def _schema(name, description, **arguments):
 
 SCHEMAS = [
     _schema('search_docs', "Search the user's internal policy documents.", query='What to look for'),
-    _schema('create_ticket', 'Propose one support ticket. A person must approve it before it is created.',
+    _schema('create_ticket', 'Submit one ticket proposal to the approver. This is the only way to propose a ticket. The ticket is created only after a person approves it.',
             title='Short factual summary of the issue', priority='P1, P2, P3 or P4', assignee='Team that should handle it'),
 ]
 _ARGUMENTS = {s['function']['name']: s['function']['parameters']['required'] for s in SCHEMAS}
