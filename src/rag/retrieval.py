@@ -32,7 +32,7 @@ def retrieve(tenant_id, request):
     with runs.step('retrieval', 'search') as step:
         results = _search(tenant_id, request)
         step.chunk_ids = [c['id'] for c in results]
-        step.summary = f'{len(results)} passages found'
+        step.summary = f'passages found: {len(results)}'
         return results
 
 

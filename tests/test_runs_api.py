@@ -41,7 +41,7 @@ def test_model_cannot_widen_the_scope(login, model, documents):
     seen = str(model.requests)
     assert 'three days' in seen and 'five days' not in seen and 'Northstar Remote' not in seen
     steps = alice.get(f"/api/agent/runs/{run['id']}/trace").json()['steps']
-    assert '1 unexpected arguments ignored' in [s['summary'] for s in steps]
+    assert 'unexpected arguments ignored: 1' in [s['summary'] for s in steps]
 
 
 def test_only_foreign_documents_selected(login, model, documents):

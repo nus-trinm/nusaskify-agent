@@ -64,7 +64,7 @@ def test_weak_matches_and_empty_scope_return_nothing(documents):
 def test_extra_arguments_are_dropped_and_recorded(guardrails):
     call = ToolCall('1', 'search_docs', json.dumps({'query':'leave','tenant_id':'northstar','document_ids':[5]}))
     assert tools.parse_arguments(call) == {'query':'leave'}
-    assert guardrails(lambda: tools.parse_arguments(call)) == [('2 unexpected arguments ignored', None)]
+    assert guardrails(lambda: tools.parse_arguments(call)) == [('unexpected arguments ignored: 2', None)]
 
 
 def test_ticket_values_are_not_corrected():

@@ -91,6 +91,13 @@ def test_late_proposal_is_discarded(run, monkeypatch):
     assert (outcome.status, outcome.reason, outcome.proposal) == ('escalated', 'timeout', None)
 
 
+def test_late_text_is_discarded(run, monkeypatch):
+    monkeypatch.setattr(config, 'AGENT_TIMEOUT_S', 10.0)
+    def late(payload): run.now[0] = 10.5; return reply('Ticket created!')
+    outcome = run(late)
+    assert (outcome.reason, outcome.agent_message) == ('timeout', None)
+
+
 def test_proposal_after_a_slow_search_in_the_same_reply_is_discarded(run, monkeypatch):
     monkeypatch.setattr(config, 'AGENT_TIMEOUT_S', 10.0)
     monkeypatch.setattr(tools.Toolbox, 'search_docs', lambda self, query: run.now.__setitem__(0, 11.0) or '{}')

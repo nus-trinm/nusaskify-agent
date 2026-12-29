@@ -62,7 +62,7 @@ def parse_arguments(call):
         raise _rejected('invalid_arguments', f"Missing or invalid text arguments: {', '.join(missing)}.")
     extra = len(given) - len(expected)
     if extra:
-        runs.record('guardrail', 'tool_arguments', f'{extra} unexpected arguments ignored')
+        runs.record('guardrail', 'tool_arguments', f'unexpected arguments ignored: {extra}')
     return {key: given[key] for key in expected}
 
 

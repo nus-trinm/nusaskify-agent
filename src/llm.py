@@ -48,7 +48,7 @@ def complete(messages, *, tools=None, json_mode=False, max_tokens=None, timeout=
         reply = _parse(_send(payload, timeout), payload)
         step.input_tokens, step.output_tokens = reply.input_tokens, reply.output_tokens
         step.tokens_estimated = reply.tokens_estimated
-        step.summary = f'{len(reply.tool_calls)} tool calls requested' if reply.tool_calls else 'text reply'
+        step.summary = f'tool calls requested: {len(reply.tool_calls)}' if reply.tool_calls else 'text reply'
         return reply
 
 
