@@ -55,6 +55,10 @@ The system MUST check the requester's current role and the stored values again b
 - **WHEN** the stored values are outside the tenant's current rules at approval
 - **THEN** the run is `rejected` with reason `args_not_allowed` and no ticket is created
 
+#### Scenario: Control blocks a repeated approval
+- **WHEN** an earlier approval ended with `ticket_error` and a control blocks the next one
+- **THEN** the run stays `escalated` with reason `ticket_error`, because the earlier attempt may have created the ticket
+
 ### Requirement: Approval survives a restart
 The system SHALL keep waiting proposals in the database, so that they can be approved after the server restarts.
 

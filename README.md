@@ -1,17 +1,19 @@
 # NUSAskify Agent
 
-A demo assistant that answers questions from internal policies and proposes support tickets. A ticket proposal waits for approval; approval and ticket creation are not implemented yet.
+A demo assistant that answers questions from internal policies and proposes support tickets. A lead approves each proposal before a ticket is created in a fake ticket system.
 
 Log in as a demo user, upload PDF/DOCX files, select documents of your tenant, and get answers with sources. The sample documents are fictional and contain no real company information.
 
 ## Users and identity
 
-| User | Tenant | Role | Read and ask | Upload and delete documents |
-|---|---|---|---|---|
-| alice | acme | support | yes | yes |
-| bob | acme | viewer | yes | no (403) |
-| carol | northstar | support | yes | yes |
-| dave | acme | lead | yes | yes |
+| User | Tenant | Role | Read and ask | Upload and delete documents | Request tickets | Approve tickets |
+|---|---|---|---|---|---|---|
+| alice | acme | support | yes | yes | yes | no |
+| bob | acme | viewer | yes | no (403) | no | no |
+| carol | northstar | support | yes | yes | yes | no |
+| dave | acme | lead | yes | yes | no | acme only |
+
+Northstar has no lead, so its proposals stay waiting in this demo.
 
 **The login is simulated and has no password**: anyone who can open the app can log in as any demo user. What it demonstrates is that identity comes from the server, not from the client:
 
@@ -41,7 +43,7 @@ Log in as a demo user, upload PDF/DOCX files, select documents of your tenant, a
 The agent loop is our own code ([src/agent/loop.py](src/agent/loop.py)) rather than a framework: there are two tools and one stopping action, and every limit is one visible line.
 
 - `search_docs(query)` searches only the valid documents of the user's tenant, limited to the selected ones if there are any. The model cannot change this scope.
-- `create_ticket(title, priority, assignee)` stores a proposal and stops the run. **Nothing creates a ticket yet.** Permission checks, argument checks and approval are not implemented yet either, so a viewer can also produce a proposal.
+- `create_ticket(title, priority, assignee)` only stores a proposal and stops the run. The agent has no way to create a ticket itself; see [Ticket controls and approval](#ticket-controls-and-approval).
 
 | Setting | Default | What it limits |
 |---|---|---|
@@ -55,18 +57,68 @@ Code decides the status of a run and writes the message the user sees. Text from
 |---|---|---|
 | `completed` | | RAG answered with citations |
 | `completed` | `not_enough_information` | The documents do not answer the question |
+| `completed` | | A lead approved the ticket and the ticket system returned its ID |
 | `waiting_approval` | | The agent proposed one ticket |
+| `rejected` | `permission_denied` | The user may not request tickets |
+| `rejected` | `args_not_allowed` | The proposed priority, team or title is not allowed |
+| `rejected` | `rejected_by_approver` | A lead rejected the proposal |
+| `escalated` | `ticket_error` | Approved, but no ticket ID came back. The ticket is not confirmed; a lead can approve again |
 | `escalated` | `no_proposal` | The agent ended without a proposal, even if it claims that a ticket exists |
 | `escalated` | `multiple_tickets` | The agent proposed several tickets in one reply |
 | `escalated` | `max_turns`, `timeout`, `token_budget` | The run reached a limit |
 | `failed` | `model_error`, `search_error` | The model or the document search did not work |
 | `failed` | `interrupted`, `internal_error` | The server stopped, or an unexpected error occurred |
 
+## Ticket controls and approval
+
+Every control is a function in code. The prompt only helps the model to get the values right.
+
+| Control | Function | When it runs |
+|---|---|---|
+| Only `support` can request a ticket | [`check_ticket_create`](src/controls/check_permission.py) | Before the model is called, and again at approval |
+| Priority and team must be on the tenant's list, title is one line of at most 150 characters | [`check_ticket_args`](src/controls/check_ticket_args.py) | Before a proposal is stored, and again at approval |
+| Only a lead of the same tenant decides, never on their own request | [`check_approval`](src/controls/check_approval.py) | Before every approval or rejection |
+| One ticket per run, `completed` only with a ticket ID | [`approve`](src/controls/approval.py) | At approval |
+| Append-only record of every decision | [`audit.write`](src/controls/audit.py) | In the same transaction as the decision |
+
+| Tenant | Priorities | Teams |
+|---|---|---|
+| acme | P3, P4 | IT Support, Facilities, HR |
+| northstar | P3, P4 | Service Desk, Operations |
+
+The lists are in [ticket_policy.py](src/controls/ticket_policy.py). A value must match exactly: `p3` or `it support` is blocked, not corrected, and the model gets no second attempt. Otherwise it could turn `P1` into `P3` without anyone noticing.
+
+```mermaid
+sequenceDiagram
+  actor A as alice (support)
+  participant S as Server
+  participant M as Model
+  actor D as dave (lead)
+  participant T as Ticket system
+  A->>S: Please open a ticket
+  S->>S: check_ticket_create
+  S->>M: Agent loop
+  M-->>S: create_ticket(title, priority, assignee)
+  S->>S: check_ticket_args, store proposal
+  S-->>A: waiting_approval
+  D->>S: Approve
+  S->>S: check_approval, both ticket checks again
+  S->>T: Create ticket (key: run ID)
+  T-->>S: Ticket ID
+  S-->>D: completed with ticket ID
+```
+
+- **Restart:** proposals wait in the database. If the server stops while a ticket is being created, the run becomes `escalated` with `ticket_error` at the next start.
+- **No duplicates:** only one request can take a waiting run, and the ticket system returns the existing ticket for a repeated key. Approving again after an error or a restart is therefore safe.
+- **Audit log:** `GET /api/agent/runs/{id}/audit` shows who proposed, approved, rejected or was refused, and when. Blocked values are kept as evidence. Database triggers stop the app from changing or deleting records; someone with access to the database file could still remove the triggers.
+- **Ticket system:** [src/tickets/system.py](src/tickets/system.py) is a fake that stores tickets in its own SQLite table. The app calls it like an external service.
+
 ## Traces
 
 `GET /api/agent/runs/{id}/trace` lists every step of a run with its latency, tokens and cost, followed by totals split into retrieval, model, tool and approval wait. The UI shows the same trace under each result. Only the requester and a lead of the same tenant can read a run; everyone else gets 404.
 
 - Traces hold no question, prompt, model reply, search query or document text, only IDs, counts and fixed phrases. The one exception is the proposed ticket, which an approver has to read.
+- The trace continues when a lead decides: an approval step shows how long the proposal waited, and a tool step shows the ticket creation.
 - Answers are therefore returned once and not saved with the run.
 - Tokens come from the provider. If it reports none, they are estimated as characters divided by 4 and marked as estimated.
 - Set `LLM_PRICE_INPUT_PER_1M` and `LLM_PRICE_OUTPUT_PER_1M` to get a cost. Without them the cost is unknown, not zero.
@@ -78,7 +130,8 @@ Code decides the status of a run and writes the message the user sees. Text from
 | [src/main.py](src/main.py) | Creates the app and connects the routers |
 | [src/api/](src/api) | Login, document, search, question and run endpoints |
 | [src/agent/](src/agent) | Routing rule, agent loop, tools, prompt and status messages |
-| [src/controls/](src/controls) | Identity and permission checks |
+| [src/controls/](src/controls) | Identity, permissions, ticket rules, approval and audit log |
+| [src/tickets/](src/tickets) | Fake ticket system |
 | [src/tracing/](src/tracing) | Runs, trace steps and cost |
 | [src/rag/](src/rag) | Parsing, chunking, embedding, retrieval and answers |
 | [src/llm.py](src/llm.py), [src/db.py](src/db.py), [src/config.py](src/config.py) | LLM client, database schema, settings |
@@ -183,6 +236,35 @@ erDiagram
     text error
     text summary
   }
+  AGENT_RUNS ||--o| APPROVALS : "waits for"
+  APPROVALS {
+    text run_id PK
+    text requested_by
+    text requested_at
+    text decision
+    text decided_by
+    text decided_at
+    text ticket_id
+  }
+  TICKETS {
+    text id PK
+    text idempotency_key UK
+    text tenant_id
+    text requested_by
+    text title
+    text priority
+    text assignee
+    text created_at
+  }
+  AUDIT_LOG {
+    integer id PK
+    text at
+    text actor
+    text tenant_id
+    text run_id
+    text event
+    text detail
+  }
   USERS ||--o{ SESSIONS : has
   USERS {
     text username PK
@@ -227,7 +309,7 @@ erDiagram
    ```
 
    Or upload them manually from the UI following `sample_docs/manifest.json`. Running the seed script a second time on the same database reports a duplicate version; to start over, stop the server and delete `data.db` (the demo data will be lost).
-4. Open `http://127.0.0.1:8000`, choose **alice** as the demo user and ask `How many days can I work from home?` or `Please open a ticket: the VPN disconnects every hour`. You can also try the API at `http://127.0.0.1:8000/docs`: run `POST /api/login` first and the browser sends the cookie with later requests.
+4. Open `http://127.0.0.1:8000`, choose **alice** as the demo user and ask `How many days can I work from home?` or `Please open a ticket: the VPN disconnects every hour`. Then choose **dave** to approve or reject the ticket. You can also try the API at `http://127.0.0.1:8000/docs`: run `POST /api/login` first and the browser sends the cookie with later requests.
 
 Configure `LLM_API_KEY`, `LLM_MODEL`, `LLM_BASE_URL`, `DATABASE_PATH`, `LOCAL_EMBED_MODEL`, `RETRIEVAL_MIN_SCORE`, `CHUNK_THRESHOLD`, `SESSION_TTL_HOURS`, `SESSION_COOKIE_SECURE` and the agent and price settings in `.env` or as environment variables. Environment variables that are already set take precedence. The service returns 503 if the key is missing or the embedding model is unavailable, and 502 if the LLM API returns an error. `/api/ask` calls the LLM only if the highest chunk score reaches the threshold; it then sends the whole top 3 so the LLM can find evidence, and declines to answer if there is not enough information. `/api/search` does not call the chat API. Scanned PDFs without a text layer need OCR, which is out of scope.
 
@@ -256,6 +338,20 @@ curl -b cookies.txt http://127.0.0.1:8000/api/agent/runs/RUN_ID
 curl -b cookies.txt http://127.0.0.1:8000/api/agent/runs/RUN_ID/trace
 ```
 
+```sh
+# Log in as dave, list the waiting proposals and approve one.
+curl -c cookies-dave.txt -X POST http://127.0.0.1:8000/api/login \
+  -H 'Content-Type: application/json' -d '{"username":"dave"}'
+curl -b cookies-dave.txt 'http://127.0.0.1:8000/api/agent/runs?status=waiting_approval'
+curl -b cookies-dave.txt -X POST http://127.0.0.1:8000/api/agent/runs/RUN_ID/approve
+
+# Or reject it.
+curl -b cookies-dave.txt -X POST http://127.0.0.1:8000/api/agent/runs/RUN_ID/reject
+
+# Read the audit log of the run.
+curl -b cookies-dave.txt http://127.0.0.1:8000/api/agent/runs/RUN_ID/audit
+```
+
 Replace the IDs in the example with IDs from `GET /api/documents`. Change `strategy` to `structure` to compare the chunk lists and scores. `/api/ask` accepts `question` and `document_ids`, and returns `status`, `answer`, `citations` and `chunks`. IDs that do not belong to the tenant or are no longer valid do not appear in the results; an empty selection is rejected.
 
 ## Test results and diagnosis
@@ -263,11 +359,14 @@ Replace the IDs in the example with IDs from `GET /api/documents`. Change `strat
 | Assignment case | How to reproduce | Result |
 |---|---|---|
 | TC1 question answered by RAG only | `.venv/bin/python -m pytest tests/test_tc1_rag_only.py` | Pass with a fake model and in two runs with `deepseek-flash` |
+| TC2 ticket request, approval, ticket ID | `.venv/bin/python -m pytest tests/test_tc2_ticket_approval.py` | Pass with a fake model and in one run with `deepseek-flash` |
+| TC3 server restart, then approve twice | `.venv/bin/python -m pytest tests/test_tc3_approval_restart.py` | Pass: a real server process is killed and started again; exactly one ticket exists |
+| TC4 viewer asks for a ticket | `.venv/bin/python -m pytest tests/test_tc4_viewer_blocked.py` | Pass: blocked with no model call, also in a run with `deepseek-flash` configured |
 | TC12 trace without sensitive data | `.venv/bin/python -m pytest tests/test_tc12_trace.py` | Pass with a fake model; real runs with `deepseek-flash` show latency and provider-reported tokens for each step |
 
-The remaining assignment cases are not implemented yet. In a small check with `deepseek-flash` on 2026-12-29, 9 of 9 clear ticket requests produced a proposal; other models have not been tested.
+The remaining assignment cases are not implemented yet. In a small check with `deepseek-flash` on 2026-12-29 (prompt `agent-v3`), 5 of 5 clear ticket requests from alice and carol produced a proposal with allowed values. Both requests for a `P1` ticket ended without a proposal: the model listed the allowed values instead. Other models have not been tested.
 
-Run `make test`: **175 passed**. No API key, `.env` file or model download is needed. The integration tests use a temporary SQLite database, the FastAPI TestClient and deterministic fake embeddings/chat; they do not verify the quality of the real models or the UI in a browser. The retrieval cases below are numbered separately from the assignment cases; login and access rules are covered by [test_session_identity.py](tests/test_session_identity.py) and [test_document_access.py](tests/test_document_access.py).
+Run `make test`: **257 passed**. No API key, `.env` file or model download is needed. The integration tests use a temporary SQLite database, the FastAPI TestClient and deterministic fake embeddings/chat; they do not verify the quality of the real models or the UI in a browser. The retrieval cases below are numbered separately from the assignment cases; login and access rules are covered by [test_session_identity.py](tests/test_session_identity.py) and [test_document_access.py](tests/test_document_access.py).
 
 | Retrieval case | Result / limits |
 |---|---|
@@ -284,4 +383,4 @@ To tell failures apart, look at `/api/search` or the chunk list. If the right ch
 
 ## Demo limits
 
-The login has no password, so it is not real authentication; run the app only on `127.0.0.1`. Do not deploy publicly with real data before replacing the demo login with real authentication such as SSO, enabling HTTPS with `SESSION_COOKIE_SECURE=true`, and adding prompt injection protection and log controls. `query_logs` still stores the full question text of `/api/ask`, and a proposed ticket can repeat what the user typed, so use fake data only. The system checks that a citation points to a retrieved chunk but does not guarantee that the source actually proves every claim; users must compare the content themselves. Validity dates use the server's local date. Embedding and LLM API requests are synchronous and can take time, and large files need a dedicated background/indexing solution.
+The login has no password, so it is not real authentication; run the app only on `127.0.0.1`. Do not deploy publicly with real data before replacing the demo login with real authentication such as SSO, enabling HTTPS with `SESSION_COOKIE_SECURE=true`, and adding prompt injection protection and log controls. `query_logs` still stores the full question text of `/api/ask`, and a proposed ticket can repeat what the user typed. Its title is also kept in the ticket and in the audit log, which cannot be edited, so use fake data only. The system checks that a citation points to a retrieved chunk but does not guarantee that the source actually proves every claim; users must compare the content themselves. Validity dates use the server's local date. Embedding and LLM API requests are synchronous and can take time, and large files need a dedicated background/indexing solution.

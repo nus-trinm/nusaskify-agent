@@ -13,5 +13,5 @@ data.db
 
 .cache/
 
-# Session cookies saved by the README curl example
-cookies.txt
+# Session cookies saved by the README curl examples
+cookies*.txt

@@ -10,7 +10,7 @@ from tests.conftest import TICKET, rows
 
 @pytest.mark.parametrize('tenant, ticket', [
     ('acme', TICKET), ('acme', {**TICKET, 'priority':'P4', 'assignee':'HR'}), ('acme', {**TICKET, 'title':'x'*150}),
-    ('acme', {**TICKET, 'title':'Không đăng nhập được VPN'}), ('northstar', {**TICKET, 'assignee':'Service Desk'}),
+    ('acme', {**TICKET, 'title':'Café printer is broken'}), ('northstar', {**TICKET, 'assignee':'Service Desk'}),
 ])
 def test_allowed_values(tenant, ticket):
     check_ticket_args(tenant, ticket)

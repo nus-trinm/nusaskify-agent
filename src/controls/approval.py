@@ -75,6 +75,7 @@ def approve(run, approver):
             runs.record('approval', 'approve', 'approved', latency_ms=waited)
         try:
             with runs.step('tool', 'ticket_system') as step:
+                step.summary = 'no ticket ID received'
                 ticket_id = system.create_ticket(run['id'], tenant_id=run['tenant_id'], requested_by=run['username'], **proposal)
                 if not isinstance(ticket_id, str) or not ticket_id.strip():
                     raise system.TicketError('no_ticket_id')

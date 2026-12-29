@@ -5,7 +5,8 @@ _MESSAGES = {
     ('completed', None): 'Answered from your documents.',
     ('completed', 'not_enough_information'): 'Your documents do not contain enough information to answer.',
     ('waiting_approval', None): f'A ticket is proposed and waiting for approval. {_NO_TICKET[:-1]} yet.',
-    ('escalated', 'no_proposal'): f'{_NO_TICKET} The agent did not propose one.',
+    ('escalated', 'no_proposal'): f'{_NO_TICKET} The agent did not propose one. '
+                                  'Each request is handled on its own, so send the complete request again with any missing details.',
     ('escalated', 'multiple_tickets'): f'{_NO_TICKET} The agent proposed several tickets at once; ask for one at a time.',
     ('escalated', 'max_turns'): f'{_NO_TICKET} The run reached its limit of model turns.',
     ('escalated', 'timeout'): f'{_NO_TICKET} The run reached its time limit.',

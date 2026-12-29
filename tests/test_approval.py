@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 
 from src import db, main
 from src.controls import approval, audit, ticket_policy
+from src.controls.check_approval import ApprovalRefused, check_approval
 from src.controls.identity import User
 from src.tickets import system
 from src.tracing import runs
@@ -81,6 +82,12 @@ def test_only_a_lead_of_the_tenant_can_decide(login, propose, action):
     run = propose()
     assert {u: act(login(u), run, action).status_code for u in ('alice','bob','carol')} == {'alice':403, 'bob':404, 'carol':404}
     assert state(login('dave'), run) == ('waiting_approval', None) and tickets() == []
+
+
+@pytest.mark.parametrize('user', [User('erin','acme','support'), User('erin','acme','viewer'), User('erin','northstar','lead')])
+def test_approver_rule_does_not_rely_on_run_visibility(user):
+    with pytest.raises(ApprovalRefused, match='Only a lead of the same tenant'):
+        check_approval(user, {'username':'alice', 'tenant_id':'acme'})
 
 
 def test_nobody_decides_on_their_own_request(login, propose):
