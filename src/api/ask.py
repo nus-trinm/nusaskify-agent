@@ -4,7 +4,7 @@ import json
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
 
-from src import config, db
+from src import db
 from src.controls.identity import User, current_user
 from src.rag import answer, retrieval
 
@@ -30,14 +30,8 @@ def search(request: SearchRequest, user: User = Depends(current_user)):
 
 @router.post('/api/ask')
 def ask(request: AskRequest, user: User = Depends(current_user)):
-    chunks = retrieval.retrieve(user.tenant_id, SearchRequest(question=request.question,document_ids=request.document_ids))
-    # Gate on the best match, but pass the whole retrieved set: a relevant
-    # supporting passage may rank below a less relevant high-scoring chunk.
-    has_match = bool(chunks and chunks[0]['score'] >= config.RETRIEVAL_MIN_SCORE)
-    text, ids = answer.generate(request.question, chunks) if has_match else ('not enough information', [])
-    status = 'answered' if ids else 'not_enough_information'
-    citations = [c for c in chunks if c['id'] in ids]
+    result = answer.answer_question(user.tenant_id, request.question, request.document_ids)
     with db.connect() as conn:
         conn.execute('INSERT INTO query_logs(tenant_id,question,document_ids,retrieved_chunk_ids,status,answer,created_at) VALUES(?,?,?,?,?,?,?)',
-                   (user.tenant_id,request.question,json.dumps(request.document_ids),json.dumps([c['id'] for c in chunks]),status,text,db.utcnow()))
-    return {'status':status,'answer':text,'citations':citations,'chunks':chunks}
+                     (user.tenant_id,request.question,json.dumps(request.document_ids),json.dumps([c['id'] for c in result['chunks']]),result['status'],result['answer'],db.utcnow()))
+    return result

@@ -3,13 +3,13 @@
 ## 1. LLM client
 
 - [ ] 1.1 Add `scripts/check_tool_calling.py`, which sends one tool-calling request with the settings in `.env` and prints only whether tools and token usage are supported; verify by running it against the gateway and record the result, without the URL, in design.md decision 2
-- [ ] 1.2 Add `llm.complete` with tool calls, usage, `max_tokens` and timeout, and make `llm_chat` use it; verify with `tests/test_llm.py` covering tool calls, missing usage and API errors, and that the 47 existing tests still pass
+- [x] 1.2 Add `llm.complete` with tool calls, usage, `max_tokens` and timeout, and make `llm_chat` use it; verify with `tests/test_llm.py` covering tool calls, missing usage and API errors, and that the 47 existing tests still pass
 
 ## 2. Run tracing
 
-- [ ] 2.1 Add the `agent_runs` and `trace_steps` tables and mark interrupted runs at startup; verify with a test that restarts the app while a run is `running`
-- [ ] 2.2 Add `src/tracing/` with the active run, step recording, cost and totals, and record steps in `llm.complete` and `retrieval.retrieve`; verify with `tests/test_tracing.py` covering order, failed steps, estimated tokens, unknown price and that `/api/ask` records nothing
-- [ ] 2.3 Add the price settings to `.env.example` with comments; verify the cost of a run against a hand-calculated value in a test
+- [x] 2.1 Add the `agent_runs` and `trace_steps` tables and mark interrupted runs at startup; verify with a test that restarts the app while a run is `running`
+- [x] 2.2 Add `src/tracing/` with the active run, step recording, cost and totals, and record steps in `llm.complete` and `retrieval.retrieve`; verify with `tests/test_tracing.py` covering order, failed steps, estimated tokens, unknown price and that `/api/ask` records nothing
+- [x] 2.3 Add the price settings to `.env.example` with comments; verify the cost of a run against a hand-calculated value in a test
 
 ## 3. Routing
 

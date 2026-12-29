@@ -7,11 +7,13 @@ from fastapi.staticfiles import StaticFiles
 
 from src import config, db
 from src.api import ask, documents, session
+from src.tracing import runs
 
 
 @asynccontextmanager
 async def lifespan(app):
     db.init_db()
+    runs.mark_interrupted()
     yield
 
 

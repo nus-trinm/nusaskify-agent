@@ -45,6 +45,18 @@ def init_db():
         CREATE TABLE IF NOT EXISTS sessions (
           token_hash TEXT PRIMARY KEY, username TEXT NOT NULL REFERENCES users(username) ON DELETE CASCADE,
           created_at REAL NOT NULL, expires_at REAL NOT NULL);
+        CREATE TABLE IF NOT EXISTS agent_runs (
+          id TEXT PRIMARY KEY, username TEXT NOT NULL, tenant_id TEXT NOT NULL,
+          route TEXT NOT NULL CHECK (route IN ('rag','agent')),
+          status TEXT NOT NULL CHECK (status IN ('running','waiting_approval','completed','rejected','escalated','failed')),
+          reason TEXT, model TEXT NOT NULL, prompt_version TEXT NOT NULL, message_length INTEGER NOT NULL,
+          proposal TEXT, source_chunk_ids TEXT NOT NULL DEFAULT '[]', created_at TEXT NOT NULL, finished_at TEXT);
+        CREATE TABLE IF NOT EXISTS trace_steps (
+          run_id TEXT NOT NULL REFERENCES agent_runs(id) ON DELETE CASCADE, step INTEGER NOT NULL,
+          type TEXT NOT NULL CHECK (type IN ('model','retrieval','tool','approval','guardrail')),
+          name TEXT NOT NULL, latency_ms REAL NOT NULL, input_tokens INTEGER, output_tokens INTEGER,
+          tokens_estimated INTEGER NOT NULL DEFAULT 0, cost REAL, chunk_ids TEXT NOT NULL DEFAULT '[]',
+          error TEXT, summary TEXT NOT NULL DEFAULT '', PRIMARY KEY (run_id, step));
         ''')
         conn.executemany('INSERT OR IGNORE INTO users(username,tenant_id,role) VALUES(?,?,?)', DEMO_USERS)
 

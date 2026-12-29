@@ -1,14 +1,42 @@
 """Tenant-scoped similarity search over stored chunks."""
 import json
+from dataclasses import dataclass
 from datetime import date
 
 from fastapi import HTTPException
 
 from src import db
 from src.rag import embedding
+from src.tracing import runs
+
+
+@dataclass(frozen=True)
+class SearchQuery:
+    question: str
+    document_ids: list[int]
+    top_k: int = 3
+    strategy: str = 'semantic'
+
+
+def allowed_document_ids(tenant_id, selected=None):
+    """Return the tenant's currently valid documents, limited to the selection if there is one."""
+    today = date.today().isoformat()
+    with db.connect() as conn:
+        rows = conn.execute('''SELECT id FROM documents WHERE tenant_id=? AND status='active'
+                               AND valid_from<=? AND valid_to>=? ORDER BY id''', (tenant_id, today, today)).fetchall()
+    return [row['id'] for row in rows if not selected or row['id'] in selected]
 
 
 def retrieve(tenant_id, request):
+    """Search the given documents and record a retrieval step of the active run."""
+    with runs.step('retrieval', 'search') as step:
+        results = _search(tenant_id, request)
+        step.chunk_ids = [c['id'] for c in results]
+        step.summary = f'{len(results)} passages found'
+        return results
+
+
+def _search(tenant_id, request):
     if not request.question.strip():
         raise HTTPException(422, 'Question must not be blank')
     vector = embedding.embed([request.question])[0]
