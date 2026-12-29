@@ -40,5 +40,39 @@ async function start() {
 userSelect.onchange=()=>userSelect.value ? login(userSelect.value) : logout(); $('#logout').onclick=logout; $('#refresh').onclick=refresh;
 $('#upload').onsubmit=async e=>{e.preventDefault();notice.textContent='Indexing document…';const button=e.target.querySelector('button');button.disabled=true;try{await api('/api/documents',{method:'POST',body:new FormData(e.target)});e.target.reset();await refresh();notice.textContent='Document indexed.'}catch(err){notice.textContent=err.message}finally{button.disabled=false}};
 function renderChunks(container, chunks) { container.replaceChildren(); if(!chunks.length){container.append(text('p','None.','muted'));return} for(const c of chunks){const card=text('div','','chunk');card.append(text('strong',`${c.title} · v${c.version} · chunk ${c.id} · score ${c.score.toFixed(3)}`),text('p',c.content));container.append(card)} }
-$('#ask').onsubmit=async e=>{e.preventDefault();const ids=[...document.querySelectorAll('#documents input:checked')].map(x=>Number(x.value));if(!ids.length){notice.textContent='Select at least one document.';return} notice.textContent='Searching…';const asker=me,button=e.target.querySelector('button');button.disabled=true;try{const data=await api('/api/ask',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({question:$('#question').value,document_ids:ids})});if(me!==asker)return;$('#answer').textContent=data.answer;renderChunks($('#citations'),data.citations);renderChunks($('#chunks'),data.chunks);$('#result').hidden=false;notice.textContent=''}catch(err){if(me===asker)notice.textContent=err.message}finally{button.disabled=!me}};
+function renderRun(run) {
+  $('#run-state').textContent = `Route: ${run.route} · Status: ${run.status}${run.reason ? ` (${run.reason})` : ''}`;
+  $('#run-message').textContent = run.message;
+  $('#answer-part').hidden = run.answer === undefined;
+  $('#answer').textContent = run.answer ?? '';
+  renderChunks($('#citations'), run.citations ?? []); renderChunks($('#chunks'), run.chunks ?? []);
+  $('#proposal-part').hidden = !run.proposal;
+  const fields = run.proposal ? {'Requested by': run.username, Title: run.proposal.title, Priority: run.proposal.priority, Assignee: run.proposal.assignee} : {};
+  $('#proposal').replaceChildren(...Object.entries(fields).flatMap(([name, value]) => [text('dt', name), text('dd', value)]));
+  $('#run-documents').replaceChildren(...(run.documents.length ? run.documents.map(d => text('p', `${d.title} · v${d.version}`)) : [text('p', 'None.', 'muted')]));
+  $('#unverified-part').hidden = !run.agent_message; $('#agent-message').textContent = run.agent_message ?? '';
+}
+function renderTrace({steps, totals}) {
+  $('#trace-steps').replaceChildren(...steps.map(s => {
+    const row = document.createElement('tr'), estimate = s.tokens_estimated ? ' (estimated)' : '';
+    const tokens = s.input_tokens === null ? '' : `${s.input_tokens} / ${s.output_tokens}${estimate}`;
+    row.append(...[s.step, s.type, s.summary, `${s.latency_ms} ms`, tokens, s.error ?? ''].map(value => text('td', value))); return row;
+  }));
+  const l = totals.latency_ms, cost = totals.cost_usd === null ? 'unknown' : `$${totals.cost_usd.toFixed(6)}`;
+  $('#trace-totals').textContent = `Total: ${totals.input_tokens} input and ${totals.output_tokens} output tokens · Cost: ${cost} · Retrieval ${l.retrieval} ms · Model ${l.model} ms · Tool ${l.tool} ms · Waiting for approval ${l.approval} ms`;
+}
+$('#ask').onsubmit = async e => {
+  e.preventDefault();
+  const ids = [...document.querySelectorAll('#documents input:checked')].map(x => Number(x.value));
+  const asker = me, button = e.target.querySelector('button');
+  notice.textContent = 'Working…'; $('#result').hidden = true; button.disabled = true;
+  try {
+    const run = await api('/api/agent/runs', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({message:$('#question').value, document_ids:ids.length ? ids : null})});
+    const trace = await api(`/api/agent/runs/${run.id}/trace`);
+    // The user may have been switched while the request was running.
+    if (me !== asker) return;
+    renderRun(run); renderTrace(trace); $('#result').hidden = false; notice.textContent = '';
+  } catch (err) { if (me === asker) notice.textContent = err.message; }
+  finally { button.disabled = !me; }
+};
 start();

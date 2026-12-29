@@ -14,7 +14,7 @@
 ## 3. Routing
 
 - [x] 3.1 Add `choose_route`; verify with `tests/test_routing.py`, a table of at least 20 messages including how-to questions, problem descriptions and another language
-- [ ] 3.2 Add a README section with the RAG-versus-agent rule, its reason and its limits; verify that every example in it is also in the test table
+- [x] 3.2 Add a README section with the RAG-versus-agent rule, its reason and its limits; verify that every example in it is also in the test table
 
 ## 4. Agent
 
@@ -26,11 +26,11 @@
 
 - [x] 5.1 Add the three run endpoints and their visibility rule; verify with `tests/test_runs_api.py` for alice, bob, carol and dave, and add the endpoints to the existing session check
 - [x] 5.2 Add `tests/test_tc1_rag_only.py` and `tests/test_tc12_trace.py`; verify that TC12 searches the whole database file for a unique phrase from the message
-- [ ] 5.3 Connect the question form to the new endpoint and show the route, status, proposal, sources and trace; verify in a browser for a question, a ticket request and a model error
-- [ ] 5.4 Update the README with the endpoints, limits, status table and trace fields; verify by running each new command
+- [x] 5.3 Connect the question form to the new endpoint and show the route, status, proposal, sources and trace; verify in a browser for a question, a ticket request and a model error
+- [x] 5.4 Update the README with the endpoints, limits, status table and trace fields; verify by running each new command
 
 ## 6. Overall checks
 
-- [ ] 6.1 Disable each limit, the tenant scope and the visibility rule one at a time in a copy; verify that the tests fail for each
+- [x] 6.1 Disable each limit, the tenant scope and the visibility rule one at a time in a copy; verify that the tests fail for each
 - [ ] 6.2 Run one question and one ticket request against the real model and read the traces; verify the token counts are reported by the provider, or record the limitation in the README
 - [ ] 6.3 Scan every commit on the branch; verify that there are no keys, `.env` files, databases or internal URLs
