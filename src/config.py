@@ -15,7 +15,7 @@ def _optional_float(name):
 
 DB_PATH = os.getenv('DATABASE_PATH', str(ROOT / 'data.db'))
 EMBED_MODEL = os.getenv('LOCAL_EMBED_MODEL', 'sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2')
-LLM_MODEL = os.getenv('LLM_MODEL', 'qwen-3.7-flash')
+LLM_MODEL = os.getenv('LLM_MODEL', 'deepseek-flash')
 LLM_BASE_URL = os.getenv('LLM_BASE_URL', '').rstrip('/')
 RETRIEVAL_MIN_SCORE = float(os.getenv('RETRIEVAL_MIN_SCORE', '0.30'))
 CHUNK_THRESHOLD = float(os.getenv('CHUNK_THRESHOLD', '0.55'))

@@ -37,7 +37,7 @@ For the motivation, see proposal.md, Why. Constraints from the current code:
 
 If the gateway does not support tools, only `llm.complete` changes: it describes the tools in the prompt and asks for JSON, which the app already does for answers. The loop, the specs and the other tasks stay the same.
 
-*Result on 2026-12-29:* with `deepseek-flash`, the gateway supports tool calling and reports token usage, so the alternative is not needed. The gateway refused `qwen-3.7-flash` for the key in use (HTTP 403, model blocked), so that model is untested.
+*Result on 2026-12-29:* with `deepseek-flash`, the gateway supports tool calling and reports token usage, so the alternative is not needed. The gateway refused the earlier default model, `qwen-3.7-flash`, for the key in use (HTTP 403, model blocked), so `deepseek-flash` is now the default.
 
 With the first prompt (`agent-v1`), the real model often described the ticket in text instead of calling `create_ticket`: 5 of 9 clear requests produced a proposal. The other runs ended as `no_proposal`, so nothing false was reported. `agent-v2` says that only the tool call reaches the approver; 9 of 9 clear requests then produced a proposal, and 2 of 2 requests without a problem description got a question back. This is a small sample; the eval in step 6 measures it properly.
 

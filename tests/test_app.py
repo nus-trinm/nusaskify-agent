@@ -114,7 +114,7 @@ def test_llm_api_request_and_errors(monkeypatch):
     import httpx
     monkeypatch.setenv('LLM_API_KEY', 'test-key')
     monkeypatch.setattr(config, 'LLM_BASE_URL', 'https://example.test/v1')
-    monkeypatch.setattr(config, 'LLM_MODEL', 'qwen-3.7-flash')
+    monkeypatch.setattr(config, 'LLM_MODEL', 'deepseek-flash')
     seen = {}
     def post(url, **kwargs):
         seen.update(url=url, **kwargs)
@@ -123,7 +123,7 @@ def test_llm_api_request_and_errors(monkeypatch):
     monkeypatch.setattr(llm.httpx, 'post', post)
     assert '"answer":"ok"' in llm.llm_chat('Return JSON')
     assert seen['url'] == 'https://example.test/v1/chat/completions'
-    assert seen['json']['model'] == 'qwen-3.7-flash'
+    assert seen['json']['model'] == 'deepseek-flash'
     assert seen['headers']['Authorization'] == 'Bearer test-key'
     assert seen['json']['response_format'] == {'type':'json_object'}
     monkeypatch.delenv('LLM_API_KEY')
