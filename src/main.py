@@ -7,11 +7,14 @@ from fastapi.staticfiles import StaticFiles
 
 from src import config, db
 from src.api import ask, documents, session
+from src.api import runs as runs_api
+from src.tracing import runs
 
 
 @asynccontextmanager
 async def lifespan(app):
     db.init_db()
+    runs.mark_interrupted()
     yield
 
 
@@ -20,6 +23,7 @@ app.mount('/static', StaticFiles(directory=config.ROOT / 'static'), name='static
 app.include_router(session.router)
 app.include_router(documents.router)
 app.include_router(ask.router)
+app.include_router(runs_api.router)
 
 
 @app.get('/', include_in_schema=False)

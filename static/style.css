@@ -209,3 +209,49 @@ a {
         width: 100%;
     }
 }
+#run-state {
+    font-weight: 700;
+    margin: 12px 0 4px;
+}
+dl {
+    display: grid;
+    grid-template-columns: 120px 1fr;
+    gap: 6px 12px;
+    margin: 0;
+    font-size: 14px;
+}
+dt {
+    color: #758399;
+}
+dd {
+    margin: 0;
+    overflow-wrap: anywhere;
+}
+#agent-message {
+    border-left: 3px solid #d9a441;
+    padding-left: 12px;
+    white-space: pre-wrap;
+}
+details {
+    margin-top: 28px;
+}
+summary {
+    cursor: pointer;
+    font-weight: 700;
+    font-size: 15px;
+}
+.table {
+    overflow-x: auto;
+}
+table {
+    border-collapse: collapse;
+    width: 100%;
+    font-size: 13px;
+    margin: 12px 0;
+}
+th,
+td {
+    text-align: left;
+    padding: 8px;
+    border-bottom: 1px solid #edf0f4;
+}

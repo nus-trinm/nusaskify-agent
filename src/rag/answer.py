@@ -4,7 +4,25 @@ import re
 
 from fastapi import HTTPException
 
-from src import llm
+from src import config, llm
+from src.rag import retrieval
+from src.tracing import runs
+
+PROMPT_VERSION = 'rag-v1'
+
+
+class InvalidAnswer(HTTPException):
+    """The model replied, but the answer or its citations cannot be trusted."""
+
+
+def answer_question(tenant_id, question, document_ids):
+    chunks = retrieval.retrieve(tenant_id, retrieval.SearchQuery(question, document_ids))
+    # Gate on the best match, but pass the whole retrieved set: a relevant
+    # supporting passage may rank below a less relevant high-scoring chunk.
+    has_match = bool(chunks and chunks[0]['score'] >= config.RETRIEVAL_MIN_SCORE)
+    text, ids = generate(question, chunks) if has_match else ('not enough information', [])
+    return {'status': 'answered' if ids else 'not_enough_information', 'answer': text,
+            'citations': [c for c in chunks if c['id'] in ids], 'chunks': chunks}
 
 
 def generate(question, chunks):
@@ -38,4 +56,5 @@ def generate(question, chunks):
             raise ValueError('answer has no citations')
         return answer.strip(), list(dict.fromkeys(ids))
     except (ValueError, KeyError, TypeError, json.JSONDecodeError):
-        raise HTTPException(502, 'LLM returned an invalid answer or citation; please retry')
+        runs.record('guardrail', 'check_citations', 'answer rejected', error='invalid_answer')
+        raise InvalidAnswer(502, 'LLM returned an invalid answer or citation; please retry')
