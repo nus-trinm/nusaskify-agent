@@ -95,7 +95,7 @@ def test_tenant_filter_runs_before_top_k(two_tenants):
 def test_asking_with_only_another_tenants_document(two_tenants):
     alice, _, _, northstar = two_tenants
     result = alice.post('/api/ask', json={'question':QUESTION,'document_ids':[northstar]}).json()
-    assert result == {'status':'not_enough_information','answer':'not enough information','citations':[],'chunks':[]}
+    assert result == {'status':'not_enough_information','answer':'not enough information','citations':[],'chunks':[],'masked':[]}
 
 
 @pytest.mark.parametrize('username', ['alice', 'dave'])

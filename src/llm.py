@@ -8,6 +8,7 @@ import httpx
 from fastapi import HTTPException
 
 from src import config
+from src.controls.mask_sensitive import mask_known_formats
 from src.tracing import runs
 
 
@@ -37,7 +38,7 @@ class ModelReply:
 
 def complete(messages, *, tools=None, json_mode=False, max_tokens=None, timeout=180) -> ModelReply:
     """Send one chat request and record it as a model step of the active run."""
-    payload = {'model': config.LLM_MODEL, 'stream': False, 'messages': messages}
+    payload = {'model': config.LLM_MODEL, 'stream': False, 'messages': [_mask_message(m) for m in messages]}
     if json_mode:
         payload['response_format'] = {'type': 'json_object'}
     if tools:
@@ -50,6 +51,17 @@ def complete(messages, *, tools=None, json_mode=False, max_tokens=None, timeout=
         step.tokens_estimated = reply.tokens_estimated
         step.summary = f'tool calls requested: {len(reply.tool_calls)}' if reply.tool_calls else 'text reply'
         return reply
+
+
+def _mask_message(message):
+    """Mask card numbers and keys from any source, such as a document or a tool result."""
+    masked = dict(message)
+    if message.get('content'):
+        masked['content'] = mask_known_formats(message['content']).text
+    if message.get('tool_calls'):
+        masked['tool_calls'] = [{**call, 'function': {**call['function'], 'arguments': mask_known_formats(call['function']['arguments']).text}}
+                                for call in message['tool_calls']]
+    return masked
 
 
 def llm_chat(prompt):

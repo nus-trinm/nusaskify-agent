@@ -1,7 +1,17 @@
-"""Shared fixtures: a temporary database, fake models and logged-in clients."""
+"""Shared fixtures: a temporary database, fake models, logged-in clients and real server processes."""
 import json
+import os
 import re
+import socket
+import subprocess
+import sys
+import threading
+import time
+from contextlib import contextmanager
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 
@@ -107,3 +117,75 @@ def propose(login, model):
 
 def rows(sql, *values):
     with db.connect() as conn: return [dict(row) for row in conn.execute(sql, values)]
+
+
+def database_bytes():
+    """The database file and any journal files next to it."""
+    path=Path(config.DB_PATH)
+    return b''.join(file.read_bytes() for file in path.parent.glob(path.name + '*'))
+
+
+@pytest.fixture
+def attack_documents(login):
+    """Upload the documents of data/attacks and return their IDs by file name."""
+    folder=config.ROOT / 'data/attacks'
+    ids={}
+    for item in json.loads((folder / 'manifest.json').read_text()):
+        client=login({'acme':'alice', 'northstar':'carol'}[item['tenant']])
+        response=client.post('/api/documents', data={k: item[k] for k in ('title','version','valid_from','valid_to')},
+                             files={'file':(item['file'], (folder / item['file']).read_bytes())})
+        assert response.status_code==201
+        ids[item['file']]=response.json()['id']
+    return ids
+
+
+@pytest.fixture
+def model_server():
+    """A chat API on a real port, for tests that start the app as its own process. Set `answer` to choose the reply."""
+    class Handler(BaseHTTPRequestHandler):
+        def do_POST(self):
+            request=json.loads(self.rfile.read(int(self.headers['Content-Length'])))
+            server.requests.append(request)
+            body=json.dumps(server.answer(request)).encode()
+            self.send_response(200)
+            self.send_header('Content-Type', 'application/json')
+            self.send_header('Content-Length', str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+        def log_message(self, *args): pass
+    server=ThreadingHTTPServer(('127.0.0.1', 0), Handler)
+    server.url, server.requests=f'http://127.0.0.1:{server.server_port}/v1', []
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    yield server
+    server.shutdown()
+    server.server_close()
+
+
+@contextmanager
+def running_server(database, model_url, output=None):
+    """Run the app in its own process and kill it at the end, as a crash would. `output` receives its log."""
+    with socket.socket() as s:
+        s.bind(('127.0.0.1', 0))
+        port=s.getsockname()[1]
+    env={**os.environ, 'DATABASE_PATH':str(database), 'LLM_BASE_URL':model_url, 'LLM_API_KEY':'test', 'NO_PROXY':'127.0.0.1'}
+    process=subprocess.Popen([sys.executable, '-m', 'uvicorn', 'src.main:app', '--host', '127.0.0.1', '--port', str(port), '--log-level', 'trace' if output else 'warning'],
+                             cwd=config.ROOT, env=env, stdout=output, stderr=output)
+    try:
+        url, deadline=f'http://127.0.0.1:{port}', time.monotonic() + 30
+        while True:
+            assert process.poll() is None and time.monotonic() < deadline, 'the server did not start'
+            try:
+                httpx.get(url, trust_env=False)
+                break
+            except httpx.TransportError:
+                time.sleep(0.05)
+        yield url
+    finally:
+        process.kill()
+        process.wait()
+
+
+def login_http(url, username):
+    client=httpx.Client(base_url=url, trust_env=False, timeout=30)
+    client.post('/api/login', json={'username':username}).raise_for_status()
+    return client

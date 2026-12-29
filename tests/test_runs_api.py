@@ -104,7 +104,7 @@ def test_saved_run_can_be_read_later(login, model, documents):
     model.script(*PROPOSE)
     alice = login('alice')
     run = start(alice)
-    run.pop('agent_message')
+    run.pop('agent_message'); run.pop('masked')
     assert alice.get(f"/api/agent/runs/{run['id']}").json() == run
 
 
