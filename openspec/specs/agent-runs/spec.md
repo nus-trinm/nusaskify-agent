@@ -25,10 +25,10 @@ The `search_docs` tool MUST search only currently valid documents of the user's 
 - **THEN** no passage of that document reaches the model or the response
 
 ### Requirement: Ticket calls only create a proposal
-When the model calls `create_ticket`, the system SHALL store the proposed title, priority and assignee unchanged, stop the run with status `waiting_approval`, and MUST NOT create a ticket.
+When the model calls `create_ticket` and the proposal passes the ticket controls, the system SHALL store the proposed title, priority and assignee unchanged, stop the run with status `waiting_approval`, and MUST NOT create a ticket. Only an approval can create one.
 
 #### Scenario: Agent proposes a ticket
-- **WHEN** `alice` asks for a ticket and the model calls `create_ticket`
+- **WHEN** `alice` asks for a ticket and the model calls `create_ticket` with allowed values
 - **THEN** the run status is `waiting_approval`
 - **AND** the response shows the requester, the proposed arguments and the documents found during the run
 - **AND** the model is not called again
@@ -38,7 +38,7 @@ When the model calls `create_ticket`, the system SHALL store the proposed title,
 - **THEN** the run status is `escalated` with reason `multiple_tickets` and no proposal is stored
 
 ### Requirement: Never report an unconfirmed ticket
-The system MUST NOT present an agent run as completed when no ticket ID exists. An agent run that ends without a proposal SHALL be `escalated`, and the response MUST state that no ticket was created.
+The system MUST NOT present an agent run as completed when no ticket ID exists. An agent run that ends without a proposal and was not blocked by a control SHALL be `escalated`, and the response MUST state that no ticket was created.
 
 #### Scenario: Model claims success
 - **WHEN** the model replies `Ticket created` without calling `create_ticket`
@@ -85,8 +85,12 @@ The system SHALL end a run with status `failed` and a reason when the model is u
 - **THEN** the run status is `failed` with reason `model_error` and the response has no answer and no proposal
 
 #### Scenario: Server stops during a run
-- **WHEN** the server restarts while a run is still `running`
+- **WHEN** the server restarts while a run without an approval is still `running`
 - **THEN** that run becomes `failed` with reason `interrupted`
+
+#### Scenario: Server stops while a ticket is being created
+- **WHEN** the server restarts after a run was approved but before a ticket ID was saved
+- **THEN** that run becomes `escalated` with reason `ticket_error`, and a lead can approve it again
 
 ### Requirement: Run visibility
 The system MUST show a run and its trace only to the user who started it and to users with the `lead` role in the same tenant. Everyone else MUST get the same response as for a run that does not exist.

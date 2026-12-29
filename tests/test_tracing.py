@@ -109,7 +109,7 @@ def test_rejected_citation_is_recorded_as_a_guardrail(run, login, model):
 
 def test_running_runs_become_interrupted_after_a_restart(run):
     waiting = runs.start_run(ALICE, 'agent', 'test-v1', 5)
-    runs.finish_run(waiting.id, 'waiting_approval', proposal={'title':'t'})
+    with db.connect() as conn: runs.set_status(conn, waiting.id, 'waiting_approval', proposal={'title':'t'})
     with TestClient(main.app): pass
     stopped, kept = runs.get_visible_run(run.id, ALICE), runs.get_visible_run(waiting.id, ALICE)
     assert (stopped['status'], stopped['reason']) == ('failed', 'interrupted') and stopped['finished_at']

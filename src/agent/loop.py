@@ -7,7 +7,8 @@ from fastapi import HTTPException
 
 from src import config, llm
 from src.agent import tools
-from src.agent.prompt import SYSTEM_PROMPT
+from src.agent.prompt import system_prompt
+from src.controls.check_ticket_args import check_ticket_args
 from src.tracing import runs
 
 clock = time.monotonic
@@ -24,8 +25,10 @@ class Outcome:
 
 
 def run_agent(message, toolbox) -> Outcome:
+    """Run until a proposal, a text reply or a limit. Raises ControlRejected if a proposal is not allowed."""
     deadline = clock() + config.AGENT_TIMEOUT_S
-    messages = [{'role': 'system', 'content': SYSTEM_PROMPT}, {'role': 'user', 'content': message}]
+    messages = [{'role': 'system', 'content': system_prompt(toolbox.tenant_id)}, {'role': 'user', 'content': message}]
+    schemas = tools.schemas(toolbox.tenant_id)
     turns = tokens = 0
     while True:
         # Every limit is checked here, before each model call.
@@ -37,7 +40,7 @@ def run_agent(message, toolbox) -> Outcome:
         if remaining <= 0:
             return _limit('timeout')
         try:
-            reply = llm.complete(messages, tools=tools.SCHEMAS, timeout=remaining,
+            reply = llm.complete(messages, tools=schemas, timeout=remaining,
                                  max_tokens=config.AGENT_TOKEN_BUDGET - tokens)
         except llm.LLMError as exc:
             # The HTTP timeout is the remaining run time, so hitting it means the run is out of time.
@@ -74,7 +77,12 @@ def run_agent(message, toolbox) -> Outcome:
 
 
 def _propose(arguments, toolbox):
-    """Stop the run with a proposal. Nothing here creates a ticket."""
+    """Check the values and stop the run with a proposal. Nothing here creates a ticket.
+
+    A blocked proposal ends the run: with another attempt the model could change
+    P1 to P3 on its own, and neither the user nor the approver would know.
+    """
+    check_ticket_args(toolbox.tenant_id, arguments)
     with runs.step('tool', 'create_ticket') as step:
         step.summary, step.chunk_ids = 'ticket proposed, waiting for approval', list(toolbox.source_chunk_ids)
     return Outcome('waiting_approval', proposal=arguments, source_chunk_ids=list(toolbox.source_chunk_ids))

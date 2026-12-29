@@ -8,12 +8,14 @@ from fastapi.staticfiles import StaticFiles
 from src import config, db
 from src.api import ask, documents, session
 from src.api import runs as runs_api
+from src.controls import approval
 from src.tracing import runs
 
 
 @asynccontextmanager
 async def lifespan(app):
     db.init_db()
+    approval.recover_interrupted()
     runs.mark_interrupted()
     yield
 

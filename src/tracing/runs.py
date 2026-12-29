@@ -54,11 +54,24 @@ def activate(run):
         _active_run.reset(token)
 
 
-def finish_run(run_id, status, reason=None, proposal=None, source_chunk_ids=()):
-    finished_at = None if status == 'waiting_approval' else db.utcnow()
+def resume_run(run_id) -> ActiveRun:
+    """Continue the trace of an earlier run, also after a restart."""
     with db.connect() as conn:
-        conn.execute('UPDATE agent_runs SET status=?, reason=?, proposal=?, source_chunk_ids=?, finished_at=? WHERE id=?',
-                     (status, reason, json.dumps(proposal) if proposal else None, json.dumps(list(source_chunk_ids)), finished_at, run_id))
+        return ActiveRun(run_id, conn.execute('SELECT coalesce(max(step),0) FROM trace_steps WHERE run_id=?', (run_id,)).fetchone()[0])
+
+
+def set_status(conn, run_id, status, reason=None, proposal=None, source_chunk_ids=None):
+    """Change the status in the caller's transaction. A saved proposal and its sources are kept."""
+    finished_at = None if status == 'waiting_approval' else db.utcnow()
+    conn.execute('''UPDATE agent_runs SET status=?, reason=?, finished_at=?, proposal=coalesce(?,proposal),
+                    source_chunk_ids=coalesce(?,source_chunk_ids) WHERE id=?''',
+                 (status, reason, finished_at, json.dumps(proposal) if proposal else None,
+                  None if source_chunk_ids is None else json.dumps(list(source_chunk_ids)), run_id))
+
+
+def finish_run(run_id, status, reason=None, source_chunk_ids=()):
+    with db.connect() as conn:
+        set_status(conn, run_id, status, reason, source_chunk_ids=source_chunk_ids)
 
 
 def mark_interrupted():
@@ -81,10 +94,11 @@ def step(type, name):
             _save(run, type, name, (time.perf_counter() - started) * 1000, record)
 
 
-def record(type, name, summary, error=None):
-    """Save a step that has no duration of its own, such as a guardrail decision."""
-    with step(type, name) as current:
-        current.summary, current.error = summary, error
+def record(type, name, summary, error=None, latency_ms=0.0):
+    """Save a step that is not a timed block, such as a guardrail decision or the wait for an approver."""
+    run = _active_run.get()
+    if run:
+        _save(run, type, name, latency_ms, Step(summary=summary, error=error))
 
 
 def _error_code(exc):
@@ -110,8 +124,21 @@ def get_visible_run(run_id, user):
     with db.connect() as conn:
         row = conn.execute("SELECT * FROM agent_runs WHERE id=? AND tenant_id=? AND (username=? OR ?='lead')",
                            (run_id, user.tenant_id, user.username, user.role)).fetchone()
-    if not row:
-        return None
+    return _load(row) if row else None
+
+
+def list_visible_runs(user, status=None, limit=50):
+    """Return the runs a user may see. Waiting runs come oldest first, others newest first."""
+    waiting = status == 'waiting_approval'
+    with db.connect() as conn:
+        rows = conn.execute(f'''SELECT * FROM agent_runs WHERE tenant_id=? AND (username=? OR ?='lead') AND (? IS NULL OR status=?)
+                                {'AND id IN (SELECT run_id FROM approvals)' if waiting else ''}
+                                ORDER BY created_at {'ASC' if waiting else 'DESC'} LIMIT ?''',
+                            (user.tenant_id, user.username, user.role, status, status, limit)).fetchall()
+    return [_load(row) for row in rows]
+
+
+def _load(row):
     run = dict(row)
     run['proposal'] = json.loads(run['proposal']) if run['proposal'] else None
     run['source_chunk_ids'] = json.loads(run['source_chunk_ids'])

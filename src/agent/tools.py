@@ -2,6 +2,8 @@
 import json
 
 from src import config
+from src.controls.check_ticket_args import MAX_TITLE_LENGTH
+from src.controls.ticket_policy import policy_for
 from src.rag import retrieval
 from src.tracing import runs
 
@@ -9,16 +11,26 @@ from src.tracing import runs
 def _schema(name, description, **arguments):
     return {'type': 'function', 'function': {
         'name': name, 'description': description,
-        'parameters': {'type': 'object', 'required': list(arguments), 'additionalProperties': False,
-                       'properties': {key: {'type': 'string', 'description': text} for key, text in arguments.items()}}}}
+        'parameters': {'type': 'object', 'required': list(arguments), 'additionalProperties': False, 'properties': arguments}}}
 
 
-SCHEMAS = [
-    _schema('search_docs', "Search the user's internal policy documents.", query='What to look for'),
-    _schema('create_ticket', 'Submit one ticket proposal to the approver. This is the only way to propose a ticket. The ticket is created only after a person approves it.',
-            title='Short factual summary of the issue', priority='P1, P2, P3 or P4', assignee='Team that should handle it'),
-]
-_ARGUMENTS = {s['function']['name']: s['function']['parameters']['required'] for s in SCHEMAS}
+def _text(description, allowed=()):
+    return {'type': 'string', 'description': description, **({'enum': list(allowed)} if allowed else {})}
+
+
+def schemas(tenant_id):
+    """Describe the tools with the tenant's allowed values. This only helps the model; check_ticket_args decides."""
+    policy = policy_for(tenant_id)
+    return [
+        _schema('search_docs', "Search the user's internal policy documents.", query=_text('What to look for')),
+        _schema('create_ticket', 'Submit one ticket proposal to the approver. This is the only way to propose a ticket. The ticket is created only after a person approves it.',
+                title=_text(f'Factual summary of the issue in one line of at most {MAX_TITLE_LENGTH} characters'),
+                priority=_text('How urgent the issue is', policy.priorities),
+                assignee=_text('Team that should handle it', policy.teams)),
+    ]
+
+
+_ARGUMENTS = {'search_docs': ['query'], 'create_ticket': ['title', 'priority', 'assignee']}
 
 
 class InvalidToolCall(Exception):
@@ -29,12 +41,12 @@ class Toolbox:
     """Holds the tenant and allowed documents of one run. The model can only supply text arguments."""
 
     def __init__(self, tenant_id, document_ids):
-        self._tenant_id = tenant_id
+        self.tenant_id = tenant_id
         self._document_ids = document_ids
         self.source_chunk_ids = []
 
     def search_docs(self, query):
-        chunks = retrieval.retrieve(self._tenant_id, retrieval.SearchQuery(query, self._document_ids))
+        chunks = retrieval.retrieve(self.tenant_id, retrieval.SearchQuery(query, self._document_ids))
         # The same gate as plain RAG: weak matches are not evidence.
         if not chunks or chunks[0]['score'] < config.RETRIEVAL_MIN_SCORE:
             return json.dumps({'passages': [], 'note': 'No relevant passage found.'})

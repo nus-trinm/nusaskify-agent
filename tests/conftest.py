@@ -5,7 +5,7 @@ import re
 import pytest
 from fastapi.testclient import TestClient
 
-from src import config, llm, main
+from src import config, db, llm, main
 from src.rag import embedding
 
 REAL_LLM_CHAT = llm.llm_chat
@@ -88,3 +88,22 @@ def model(anonymous, monkeypatch):
     monkeypatch.setattr(llm, '_send', scripted.send)
     monkeypatch.setattr(llm, 'llm_chat', REAL_LLM_CHAT)
     return scripted
+
+
+TICKET = {'title':'Remote access from home is broken','priority':'P3','assignee':'IT Support'}
+
+
+@pytest.fixture
+def propose(login, model):
+    """Return a function that starts an agent run in which the model proposes the given ticket."""
+    def start(username='alice', ticket=TICKET, search=False):
+        steps=[reply(None, tool_call('search_docs', {'query':'remote work'}))] if search else []
+        model.script(*steps, reply(None, tool_call('create_ticket', ticket)))
+        response=login(username).post('/api/agent/runs', json={'message':'Please open a ticket: remote access from home is broken'})
+        assert response.status_code==201
+        return response.json()
+    return start
+
+
+def rows(sql, *values):
+    with db.connect() as conn: return [dict(row) for row in conn.execute(sql, values)]

@@ -24,7 +24,7 @@ def test_tc12_agent_trace(login, model, monkeypatch):
     alice = login('alice')
     upload(alice, content=DOCUMENT)
     model.script(reply(f'Thinking about {SECRET}', tool_call('search_docs', {'query':f'remote {SECRET}'}), tokens=(200, 30)),
-                 reply(None, tool_call('create_ticket', {'title':'Remote access','priority':'P3','assignee':'IT'}), tokens=(400, 50)))
+                 reply(None, tool_call('create_ticket', {'title':'Remote access','priority':'P3','assignee':'IT Support'}), tokens=(400, 50)))
     run = alice.post('/api/agent/runs', json={'message':f'Please open a ticket: remote access fails, card {SECRET}'}).json()
 
     trace = alice.get(f"/api/agent/runs/{run['id']}/trace").json()
