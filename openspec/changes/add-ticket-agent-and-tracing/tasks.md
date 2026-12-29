@@ -33,4 +33,4 @@
 
 - [x] 6.1 Disable each limit, the tenant scope and the visibility rule one at a time in a copy; verify that the tests fail for each
 - [ ] 6.2 Run one question and one ticket request against the real model and read the traces; verify the token counts are reported by the provider, or record the limitation in the README
-- [ ] 6.3 Scan every commit on the branch; verify that there are no keys, `.env` files, databases or internal URLs
+- [x] 6.3 Scan every commit on the branch; verify that there are no keys, `.env` files, databases or internal URLs
