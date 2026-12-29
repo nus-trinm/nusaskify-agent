@@ -3,16 +3,19 @@ import math
 
 import pytest
 from docx import Document
+from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from reportlab.pdfgen import canvas
 
-from app import main
+from src import config, llm, main
+from src import db as database
+from src.rag import embedding, retrieval
 
 
 @pytest.fixture
 def client(tmp_path, monkeypatch):
-    monkeypatch.setattr(main, 'DB_PATH', str(tmp_path/'test.db'))
-    monkeypatch.setattr(main, 'RETRIEVAL_MIN_SCORE', 0.5)
+    monkeypatch.setattr(config, 'DB_PATH', str(tmp_path/'test.db'))
+    monkeypatch.setattr(config, 'RETRIEVAL_MIN_SCORE', 0.5)
     def fake_embed(texts):
         vectors=[]
         for text in texts:
@@ -23,12 +26,12 @@ def client(tmp_path, monkeypatch):
             if not any(v): v[3]=1
             vectors.append(v)
         return vectors
-    monkeypatch.setattr(main,'embed',fake_embed)
+    monkeypatch.setattr(embedding,'embed',fake_embed)
     def fake_chat(prompt):
         import re, json
         chunk_id=int(re.search(r'\[chunk:(\d+)\]',prompt.split('Excerpts:\n', 1)[1]).group(1))
         return json.dumps({'answer':'Up to three days per week.','citation_ids':[chunk_id]})
-    monkeypatch.setattr(main,'llm_chat',fake_chat)
+    monkeypatch.setattr(llm,'llm_chat',fake_chat)
     with TestClient(main.app) as c: yield c
 
 
@@ -61,7 +64,7 @@ def test_retrieval_scope_version_and_citations(client):
     assert client.get(f'/api/documents/{other}/chunks',headers=h).status_code==404
     assert client.delete(f'/api/documents/{other}',headers=h).status_code==404
     assert client.get('/api/documents',headers={'X-Tenant-Id':'northstar'}).json()[0]['id']==other
-    with main.connect() as db:
+    with database.connect() as db:
         assert db.execute('select valid_to from documents where id=?',(old,)).fetchone()[0]=='2024-12-31'
         assert db.execute('select count(*) from query_logs').fetchone()[0]==3
 
@@ -76,12 +79,12 @@ def test_upload_validation_pdf_and_cascade(client):
     chunks=client.get(f'/api/documents/{doc_id}/chunks',headers=h).json()
     assert {x['strategy'] for x in chunks}=={'semantic','structure'}
     assert client.delete(f'/api/documents/{doc_id}',headers=h).status_code==204
-    with main.connect() as db: assert db.execute('select count(*) from chunks').fetchone()[0]==0
+    with database.connect() as db: assert db.execute('select count(*) from chunks').fetchone()[0]==0
 
 
 def test_invalid_model_citation_fails_closed(client, monkeypatch):
     doc=upload(client).json()['id']
-    monkeypatch.setattr(main,'llm_chat',lambda *args: '{"answer":"Made up", "citation_ids":[99999]}')
+    monkeypatch.setattr(llm,'llm_chat',lambda *args: '{"answer":"Made up", "citation_ids":[99999]}')
     result=client.post('/api/ask',headers={'X-Tenant-Id':'acme'},json={'question':'work from home','document_ids':[doc]})
     assert result.status_code==502 and 'citation' in result.json()['detail']
 
@@ -91,7 +94,7 @@ def test_model_citation_with_chunk_prefix(client, monkeypatch):
     doc=upload(client).json()['id']
     chunks=client.get(f'/api/documents/{doc}/chunks',headers={'X-Tenant-Id':'acme'}).json()
     chunk_id=next(c['id'] for c in chunks if c['strategy']=='semantic')
-    monkeypatch.setattr(main,'llm_chat',lambda prompt: json.dumps({'answer':'Three days.', 'citation_ids':[f'chunk:{chunk_id}']}))
+    monkeypatch.setattr(llm,'llm_chat',lambda prompt: json.dumps({'answer':'Three days.', 'citation_ids':[f'chunk:{chunk_id}']}))
     result=client.post('/api/ask',headers={'X-Tenant-Id':'acme'},json={'question':'work from home','document_ids':[doc]})
     assert result.status_code==200
     assert result.json()['status']=='answered' and result.json()['citations'][0]['id']==chunk_id
@@ -103,11 +106,11 @@ def test_lower_scoring_supporting_chunk_is_available_to_llm(client, monkeypatch)
         {'id': 1, 'score': 0.6, 'content': 'Protect confidential information.'},
         {'id': 2, 'score': 0.22, 'content': 'Remote work requires manager approval.'},
     ]
-    monkeypatch.setattr(main, 'retrieve', lambda *args: chunks)
+    monkeypatch.setattr(retrieval, 'retrieve', lambda *args: chunks)
     def chat(prompt):
         assert '[chunk:2] Remote work requires manager approval.' in prompt
         return json.dumps({'answer':'Manager approval is required.', 'citation_ids':[2]})
-    monkeypatch.setattr(main, 'llm_chat', chat)
+    monkeypatch.setattr(llm, 'llm_chat', chat)
     response=client.post('/api/ask',headers={'X-Tenant-Id':'acme'},json={'question':'Who approves remote work?', 'document_ids':[1]})
     assert response.status_code == 200
     assert response.json()['citations'][0]['id'] == 2
@@ -127,19 +130,20 @@ def test_semantic_chunking_and_scope_before_topk(client):
 def test_llm_api_request_and_errors(monkeypatch):
     import httpx
     monkeypatch.setenv('LLM_API_KEY', 'test-key')
-    monkeypatch.setattr(main, 'LLM_BASE_URL', 'https://example.test/v1')
+    monkeypatch.setattr(config, 'LLM_BASE_URL', 'https://example.test/v1')
+    monkeypatch.setattr(config, 'LLM_MODEL', 'qwen-3.7-flash')
     seen = {}
     def post(url, **kwargs):
         seen.update(url=url, **kwargs)
         request = httpx.Request('POST', url)
         return httpx.Response(200, request=request, json={'choices':[{'message':{'content':'{"answer":"ok","citation_ids":[1]}'}}]})
-    monkeypatch.setattr(main.httpx, 'post', post)
-    assert '"answer":"ok"' in main.llm_chat('Return JSON')
+    monkeypatch.setattr(llm.httpx, 'post', post)
+    assert '"answer":"ok"' in llm.llm_chat('Return JSON')
     assert seen['url'] == 'https://example.test/v1/chat/completions'
     assert seen['json']['model'] == 'qwen-3.7-flash'
     assert seen['headers']['Authorization'] == 'Bearer test-key'
     assert seen['json']['response_format'] == {'type':'json_object'}
     monkeypatch.delenv('LLM_API_KEY')
-    with pytest.raises(main.HTTPException) as error:
-        main.llm_chat('Return JSON')
+    with pytest.raises(HTTPException) as error:
+        llm.llm_chat('Return JSON')
     assert error.value.status_code == 503

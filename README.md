@@ -86,20 +86,17 @@ erDiagram
 
    Set `LLM_BASE_URL` to the provider's base URL (for example `https://host/v1`, without `/chat/completions`), `LLM_API_KEY` to the key and `LLM_MODEL=qwen-3.7-flash`. The app calls `POST {LLM_BASE_URL}/chat/completions` with a Bearer token and requests `response_format: {"type":"json_object"}`; the provider/model must support JSON mode. Check the exact base URL and model ID with your provider. If you previously created a `.env` with `DEEPSEEK_*` variables, replace them with the new `LLM_*` variables.
 
-   The old `OLLAMA_URL` and `EMBED_MODEL` variables are no longer used; you do not have to delete them to run the app. The `.env` file is loaded automatically when the backend starts and is already listed in `.gitignore`. The old `SCORE_THRESHOLD` variable is no longer used; set `RETRIEVAL_MIN_SCORE` to adjust the new threshold. Do not share the API key or commit this file. Then install the dependencies and start the server:
+   The old `OLLAMA_URL` and `EMBED_MODEL` variables are no longer used; you do not have to delete them to run the app. The `.env` file is loaded automatically when the backend starts and is already listed in `.gitignore`. The old `SCORE_THRESHOLD` variable is no longer used; set `RETRIEVAL_MIN_SCORE` to adjust the new threshold. Do not share the API key or commit this file. Then install the dependencies into `.venv` and start the server (`make run` is `uvicorn src.main:app` on `127.0.0.1:8000`; use `make run PORT=8001` for another port):
 
    ```sh
-   python3 -m venv .venv
-   . .venv/bin/activate
-   pip install -r requirements.txt
-   python scripts/create_samples.py
-   uvicorn app.main:app --reload
+   make setup
+   make run
    ```
 
-3. In another terminal (with the same virtual environment), load the 5 sample documents once:
+3. In another terminal, load the 5 sample documents once:
 
    ```sh
-   python scripts/seed.py
+   make seed
    ```
 
    Or upload them manually from the UI following `sample_docs/manifest.json`. Running the seed script a second time on the same database reports a duplicate version; to start over, stop the server and delete `data.db` (the demo data will be lost).
@@ -119,7 +116,7 @@ Replace the IDs in the example with IDs from `GET /api/documents`. Change `strat
 
 ## Test results and diagnosis
 
-Run `.venv/bin/python -m pytest -q`: **7 passed**. The integration tests use a temporary SQLite database, the FastAPI TestClient and deterministic fake embeddings/chat; they do not verify the quality of the real models or the UI in a browser.
+Run `make test`: **7 passed**. No API key, `.env` file or model download is needed. The integration tests use a temporary SQLite database, the FastAPI TestClient and deterministic fake embeddings/chat; they do not verify the quality of the real models or the UI in a browser.
 
 | Case | Result / limits |
 |---|---|

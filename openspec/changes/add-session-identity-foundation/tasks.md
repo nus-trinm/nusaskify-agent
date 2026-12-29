@@ -2,9 +2,9 @@
 
 ## 1. Split the modules without changing behavior
 
-- [ ] 1.1 Move `app/main.py` into `src/` as described in design.md decision 5, replace `on_event` with lifespan, and delete `app/`; verify with `python -c "import src.main"` and that `git grep "app\.main"` matches only the README and `openspec/`
-- [ ] 1.2 Update the imports and fake-model patch targets in `tests/test_app.py`; verify that the 7 tests pass and the diff changes no assertion
-- [ ] 1.3 Add a Makefile with `setup`, `run`, `seed` and `test`, and update the run commands in the README; verify that `make test` passes without a `.env` and without downloading a model
+- [x] 1.1 Move `app/main.py` into `src/` as described in design.md decision 5, replace `on_event` with lifespan, and delete `app/`; verify with `python -c "import src.main"` and that `git grep "app\.main"` matches only the README and `openspec/`
+- [x] 1.2 Update the imports and fake-model patch targets in `tests/test_app.py`; verify that the 7 tests pass and the diff changes no assertion
+- [x] 1.3 Add a Makefile with `setup`, `run`, `seed` and `test`, and update the run commands in the README; verify that `make test` passes without a `.env` and without downloading a model
 
 ## 2. Login sessions and identity
 
