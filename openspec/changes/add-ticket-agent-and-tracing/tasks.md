@@ -13,7 +13,7 @@
 
 ## 3. Routing
 
-- [ ] 3.1 Add `choose_route`; verify with `tests/test_routing.py`, a table of at least 20 messages including how-to questions, problem descriptions and another language
+- [x] 3.1 Add `choose_route`; verify with `tests/test_routing.py`, a table of at least 20 messages including how-to questions, problem descriptions and another language
 - [ ] 3.2 Add a README section with the RAG-versus-agent rule, its reason and its limits; verify that every example in it is also in the test table
 
 ## 4. Agent
