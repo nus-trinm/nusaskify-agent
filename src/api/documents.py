@@ -6,7 +6,8 @@ from datetime import date, timedelta
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 
 from src import db
-from src.api import tenant
+from src.controls.check_permission import check_document_write
+from src.controls.identity import User, current_user
 from src.rag import chunking, embedding, parsing
 
 router = APIRouter()
@@ -14,7 +15,8 @@ router = APIRouter()
 
 @router.post('/api/documents', status_code=201)
 async def upload(file: UploadFile = File(...), title: str = Form(...), version: str = Form(...),
-                 valid_from: date = Form(...), valid_to: date = Form(...), tenant_id: str = Depends(tenant.tenant_header)):
+                 valid_from: date = Form(...), valid_to: date = Form(...), user: User = Depends(current_user)):
+    check_document_write(user)
     title, version = title.strip(), version.strip()
     if not title or not version or valid_to < valid_from:
         raise HTTPException(400, 'Title and version are required; valid_to must not precede valid_from')
@@ -29,7 +31,7 @@ async def upload(file: UploadFile = File(...), title: str = Form(...), version: 
         with db.connect() as conn:
             conn.execute('BEGIN IMMEDIATE')
             embedding.ensure_model(conn, vectors[0])
-            existing = conn.execute('SELECT id, valid_from, valid_to FROM documents WHERE tenant_id=? AND title=? AND status=\'active\'', (tenant_id,title)).fetchall()
+            existing = conn.execute('SELECT id, valid_from, valid_to FROM documents WHERE tenant_id=? AND title=? AND status=\'active\'', (user.tenant_id,title)).fetchall()
             for doc in existing:
                 # Historical versions may be uploaded in any order. Intersecting periods are rejected
                 # unless the incoming version starts later, in which case the older period ends first.
@@ -39,7 +41,7 @@ async def upload(file: UploadFile = File(...), title: str = Form(...), version: 
                     end = (valid_from - timedelta(days=1)).isoformat()
                     conn.execute('UPDATE documents SET valid_to=? WHERE id=?', (end,doc['id']))
             cur = conn.execute('INSERT INTO documents(tenant_id,title,version,valid_from,valid_to,status,filename,created_at) VALUES(?,?,?,?,?,?,?,?)',
-                             (tenant_id,title,version,valid_from.isoformat(),valid_to.isoformat(),'active',file.filename,db.utcnow()))
+                             (user.tenant_id,title,version,valid_from.isoformat(),valid_to.isoformat(),'active',file.filename,db.utcnow()))
             doc_id = cur.lastrowid
             for strategy, chunks, offset in [('semantic',semantic,0), ('structure',structural,len(semantic))]:
                 conn.executemany('INSERT INTO chunks(document_id,chunk_index,strategy,content,embedding) VALUES(?,?,?,?,?)',
@@ -50,21 +52,22 @@ async def upload(file: UploadFile = File(...), title: str = Form(...), version: 
 
 
 @router.get('/api/documents')
-def list_documents(tenant_id: str = Depends(tenant.tenant_header)):
+def list_documents(user: User = Depends(current_user)):
     with db.connect() as conn:
-        return [dict(row) for row in conn.execute('SELECT * FROM documents WHERE tenant_id=? ORDER BY title, valid_from DESC', (tenant_id,))]
+        return [dict(row) for row in conn.execute('SELECT * FROM documents WHERE tenant_id=? ORDER BY title, valid_from DESC', (user.tenant_id,))]
 
 
 @router.get('/api/documents/{document_id}/chunks')
-def get_chunks(document_id: int, tenant_id: str = Depends(tenant.tenant_header)):
+def get_chunks(document_id: int, user: User = Depends(current_user)):
     with db.connect() as conn:
-        if not conn.execute('SELECT 1 FROM documents WHERE id=? AND tenant_id=?', (document_id,tenant_id)).fetchone():
+        if not conn.execute('SELECT 1 FROM documents WHERE id=? AND tenant_id=?', (document_id,user.tenant_id)).fetchone():
             raise HTTPException(404, 'Document not found')
         return [dict(row) for row in conn.execute('SELECT id,document_id,chunk_index,strategy,content FROM chunks WHERE document_id=? ORDER BY strategy,chunk_index', (document_id,))]
 
 
 @router.delete('/api/documents/{document_id}', status_code=204)
-def delete_document(document_id: int, tenant_id: str = Depends(tenant.tenant_header)):
+def delete_document(document_id: int, user: User = Depends(current_user)):
+    check_document_write(user)
     with db.connect() as conn:
-        if not conn.execute('DELETE FROM documents WHERE id=? AND tenant_id=?', (document_id,tenant_id)).rowcount:
+        if not conn.execute('DELETE FROM documents WHERE id=? AND tenant_id=?', (document_id,user.tenant_id)).rowcount:
             raise HTTPException(404, 'Document not found')

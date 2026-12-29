@@ -8,7 +8,7 @@ from src import db
 from src.rag import embedding
 
 
-def retrieve(tenant, request):
+def retrieve(tenant_id, request):
     if not request.question.strip():
         raise HTTPException(422, 'Question must not be blank')
     vector = embedding.embed([request.question])[0]
@@ -21,7 +21,7 @@ def retrieve(tenant, request):
                 d.title, d.version FROM chunks c JOIN documents d ON d.id=c.document_id
                 WHERE d.tenant_id=? AND d.id IN ({placeholders}) AND d.status='active'
                 AND d.valid_from<=? AND d.valid_to>=? AND c.strategy=?''',
-                (tenant,*request.document_ids,today,today,request.strategy)).fetchall()
+                (tenant_id,*request.document_ids,today,today,request.strategy)).fetchall()
     results = []
     for row in rows:
         item = dict(row); chunk_vector = json.loads(item.pop('embedding'))
