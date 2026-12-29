@@ -1,6 +1,34 @@
 # NUSAskify — Internal Policy Q&A
 
-A RAG demo app: upload PDF/DOCX files, select documents by tenant, find the relevant passages and generate an answer with sources. The sample documents are fictional and contain no real company information.
+A RAG demo app: log in as a demo user, upload PDF/DOCX files, select documents of your tenant, find the relevant passages and generate an answer with sources. The sample documents are fictional and contain no real company information.
+
+## Users and identity
+
+| User | Tenant | Role | Read and ask | Upload and delete documents |
+|---|---|---|---|---|
+| alice | acme | support | yes | yes |
+| bob | acme | viewer | yes | no (403) |
+| carol | northstar | support | yes | yes |
+| dave | acme | lead | yes | yes |
+
+**The login is simulated and has no password**: anyone who can open the app can log in as any demo user. What it demonstrates is that identity comes from the server, not from the client:
+
+- `POST /api/login` creates a session and sends a random token in an `HttpOnly`, `SameSite=Strict` cookie. The database stores only the SHA-256 hash of the token.
+- [`current_user`](src/controls/identity.py) looks up the user, tenant and role from the session on every request. Any tenant, user or role in a header, parameter, request body or question is ignored.
+- [`check_document_write`](src/controls/check_permission.py) runs in code before a document is processed or deleted.
+- Sessions survive a server restart and expire after `SESSION_TTL_HOURS`.
+
+## Code layout
+
+| Path | Content |
+|---|---|
+| [src/main.py](src/main.py) | Creates the app and connects the routers |
+| [src/api/](src/api) | Login, document, search and question endpoints |
+| [src/controls/](src/controls) | Identity and permission checks |
+| [src/rag/](src/rag) | Parsing, chunking, embedding, retrieval and answers |
+| [src/llm.py](src/llm.py), [src/db.py](src/db.py), [src/config.py](src/config.py) | LLM client, database schema, settings |
+| [tests/](tests) | Tests with fake models |
+| [openspec/](openspec) | Specs and change proposals |
 
 ## Analysis and choices
 
@@ -20,7 +48,7 @@ flowchart LR
   E --> C[Split at low adjacent cosine or size limit]
   C --> V[Embed chunks]
   V --> DB[(SQLite documents + chunks + vectors)]
-  Q[Question + tenant + selected IDs] --> F[SQL filter tenant, IDs, validity]
+  Q[Question + session tenant + selected IDs] --> F[SQL filter tenant, IDs, validity]
   DB --> F
   F --> R[Embed question, cosine, top-k]
   R --> T{Score sufficient?}
@@ -70,6 +98,18 @@ erDiagram
     text key PK
     text value
   }
+  USERS ||--o{ SESSIONS : has
+  USERS {
+    text username PK
+    text tenant_id
+    text role
+  }
+  SESSIONS {
+    text token_hash PK
+    text username FK
+    real created_at
+    real expires_at
+  }
 ```
 
 `documents` is unique on `(tenant_id, title, version)`; validity dates are inclusive. When you upload a new version with the same tenant and title that starts later and overlaps an existing validity period, the system shortens the old version's `valid_to` to the day before the new version's `valid_from`, in the same transaction. A new version that starts before or on the same day as the version it overlaps is rejected; non-overlapping periods can be uploaded in any order. Deleting a document cascades to its chunks. `query_logs` stores question and answer data: use only non-sensitive data in the demo.
@@ -93,22 +133,28 @@ erDiagram
    make run
    ```
 
-3. In another terminal, load the 5 sample documents once:
+3. In another terminal, load the 5 sample documents once (the script logs in as alice and carol):
 
    ```sh
    make seed
    ```
 
    Or upload them manually from the UI following `sample_docs/manifest.json`. Running the seed script a second time on the same database reports a duplicate version; to start over, stop the server and delete `data.db` (the demo data will be lost).
-4. Open `http://127.0.0.1:8000`, select the **Acme** tenant, select the documents and ask `How many days can I work from home?`. You can try the API at `http://127.0.0.1:8000/docs`; provide the `X-Tenant-Id` header with each request.
+4. Open `http://127.0.0.1:8000`, choose **alice** as the demo user, select the documents and ask `How many days can I work from home?`. You can also try the API at `http://127.0.0.1:8000/docs`: run `POST /api/login` first and the browser sends the cookie with later requests.
 
-Configure `LLM_API_KEY`, `LLM_MODEL`, `LLM_BASE_URL`, `DATABASE_PATH`, `LOCAL_EMBED_MODEL`, `RETRIEVAL_MIN_SCORE` and `CHUNK_THRESHOLD` in `.env` or as environment variables. Environment variables that are already set take precedence. The service returns 503 if the key is missing or the embedding model is unavailable, and 502 if the LLM API returns an error. `/api/ask` calls the LLM only if the highest chunk score reaches the threshold; it then sends the whole top 3 so the LLM can find evidence, and declines to answer if there is not enough information. `/api/search` does not call the chat API. Scanned PDFs without a text layer need OCR, which is out of scope.
+Configure `LLM_API_KEY`, `LLM_MODEL`, `LLM_BASE_URL`, `DATABASE_PATH`, `LOCAL_EMBED_MODEL`, `RETRIEVAL_MIN_SCORE`, `CHUNK_THRESHOLD`, `SESSION_TTL_HOURS` and `SESSION_COOKIE_SECURE` in `.env` or as environment variables. Environment variables that are already set take precedence. The service returns 503 if the key is missing or the embedding model is unavailable, and 502 if the LLM API returns an error. `/api/ask` calls the LLM only if the highest chunk score reaches the threshold; it then sends the whole top 3 so the LLM can find evidence, and declines to answer if there is not enough information. `/api/search` does not call the chat API. Scanned PDFs without a text layer need OCR, which is out of scope.
 
 ### API example
 
 ```sh
-curl -X POST http://127.0.0.1:8000/api/search \
-  -H 'Content-Type: application/json' -H 'X-Tenant-Id: acme' \
+# Log in as alice and keep the session cookie in a file.
+curl -c cookies.txt -X POST http://127.0.0.1:8000/api/login \
+  -H 'Content-Type: application/json' -d '{"username":"alice"}'
+
+curl -b cookies.txt http://127.0.0.1:8000/api/documents
+
+curl -b cookies.txt -X POST http://127.0.0.1:8000/api/search \
+  -H 'Content-Type: application/json' \
   -d '{"question":"How many days can I work from home?","document_ids":[1,2,3,4],"top_k":3,"strategy":"semantic"}'
 ```
 
@@ -116,7 +162,7 @@ Replace the IDs in the example with IDs from `GET /api/documents`. Change `strat
 
 ## Test results and diagnosis
 
-Run `make test`: **7 passed**. No API key, `.env` file or model download is needed. The integration tests use a temporary SQLite database, the FastAPI TestClient and deterministic fake embeddings/chat; they do not verify the quality of the real models or the UI in a browser.
+Run `make test`: **47 passed**. No API key, `.env` file or model download is needed. The integration tests use a temporary SQLite database, the FastAPI TestClient and deterministic fake embeddings/chat; they do not verify the quality of the real models or the UI in a browser. The cases below cover retrieval; login and access rules are covered by [test_session_identity.py](tests/test_session_identity.py) and [test_document_access.py](tests/test_document_access.py).
 
 | Case | Result / limits |
 |---|---|
@@ -133,4 +179,4 @@ To tell failures apart, look at `/api/search` or the chunk list. If the right ch
 
 ## Demo limits
 
-`X-Tenant-Id` only simulates a tenant; it is not authentication or authorization, because callers can change the header themselves. Do not deploy publicly with real data before adding authentication, authorization, prompt injection protection and log controls. The system checks that a citation points to a retrieved chunk but does not guarantee that the source actually proves every claim; users must compare the content themselves. Validity dates use the server's local date. Embedding and LLM API requests are synchronous and can take time, and large files need a dedicated background/indexing solution.
+The login has no password, so it is not real authentication; run the app only on `127.0.0.1`. Do not deploy publicly with real data before replacing the demo login with real authentication such as SSO, enabling HTTPS with `SESSION_COOKIE_SECURE=true`, and adding prompt injection protection and log controls. `query_logs` still stores the full question text. The system checks that a citation points to a retrieved chunk but does not guarantee that the source actually proves every claim; users must compare the content themselves. Validity dates use the server's local date. Embedding and LLM API requests are synchronous and can take time, and large files need a dedicated background/indexing solution.

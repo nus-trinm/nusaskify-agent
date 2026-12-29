@@ -14,17 +14,17 @@
 
 ## 3. Apply identity to documents and questions
 
-- [ ] 3.1 Replace `tenant_header` with `current_user` in every endpoint and switch the 7 existing tests to logging in; verify that the 7 tests pass with unchanged assertions and that `git grep -i "x-tenant-id" src static scripts` finds nothing
+- [x] 3.1 Replace `tenant_header` with `current_user` in every endpoint and switch the 7 existing tests to logging in; verify that the 7 tests pass with unchanged assertions and that `git grep -i "x-tenant-id" src static scripts` finds nothing
 - [x] 3.2 Add tests for tenant spoofing through the header, the request body and document IDs, plus a 401 test for each endpoint; verify that every related scenario in the two specs has a passing test
 - [x] 3.3 Add `check_document_write` and call it before processing the file; verify with `tests/test_document_access.py` using alice, bob and dave
 - [x] 3.4 Make `scripts/seed.py` log in as a user of each tenant; verify that all 5 sample documents load into an empty database
 
 ## 4. UI and documentation
 
-- [ ] 4.1 Replace the tenant selector with a user selector, show the tenant and role, and hide the upload form and delete buttons for viewers; verify in a browser as alice, bob and carol
-- [ ] 4.2 Update the README with the demo login, the user table, curl examples that use the cookie, and the no-password limitation; verify by running each README command again
+- [x] 4.1 Replace the tenant selector with a user selector, show the tenant and role, and hide the upload form and delete buttons for viewers; verify in a browser as alice, bob and carol
+- [x] 4.2 Update the README with the demo login, the user table, curl examples that use the cookie, and the no-password limitation; verify by running each README command again
 
 ## 5. Overall checks
 
-- [ ] 5.1 Run `make test`, then `make run` and `make seed` on an empty database, log in, search and restart the server; verify that the old session still works and alice cannot see northstar documents
+- [x] 5.1 Run `make test`, then `make run` and `make seed` on an empty database, log in, search and restart the server; verify that the old session still works and alice cannot see northstar documents
 - [ ] 5.2 Scan every commit on the branch; verify that there are no keys, `.env` files, databases or internal URLs
