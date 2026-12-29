@@ -1,16 +1,44 @@
 # NUSAskify — Internal Policy Q&A
 
-Ứng dụng RAG demo: upload PDF/DOCX, chọn tài liệu theo tenant, tìm đoạn liên quan và tạo câu trả lời kèm nguồn. Tài liệu mẫu là dữ liệu hư cấu, không chứa thông tin công ty thật.
+A RAG demo app: log in as a demo user, upload PDF/DOCX files, select documents of your tenant, find the relevant passages and generate an answer with sources. The sample documents are fictional and contain no real company information.
 
-## Phân tích và lựa chọn
+## Users and identity
+
+| User | Tenant | Role | Read and ask | Upload and delete documents |
+|---|---|---|---|---|
+| alice | acme | support | yes | yes |
+| bob | acme | viewer | yes | no (403) |
+| carol | northstar | support | yes | yes |
+| dave | acme | lead | yes | yes |
+
+**The login is simulated and has no password**: anyone who can open the app can log in as any demo user. What it demonstrates is that identity comes from the server, not from the client:
+
+- `POST /api/login` creates a session and sends a random token in an `HttpOnly`, `SameSite=Strict` cookie. The database stores only the SHA-256 hash of the token.
+- [`current_user`](src/controls/identity.py) looks up the user, tenant and role from the session on every request. Any tenant, user or role in a header, parameter, request body or question is ignored.
+- [`check_document_write`](src/controls/check_permission.py) runs in code before a document is processed or deleted.
+- Sessions survive a server restart and expire after `SESSION_TTL_HOURS`.
+
+## Code layout
+
+| Path | Content |
+|---|---|
+| [src/main.py](src/main.py) | Creates the app and connects the routers |
+| [src/api/](src/api) | Login, document, search and question endpoints |
+| [src/controls/](src/controls) | Identity and permission checks |
+| [src/rag/](src/rag) | Parsing, chunking, embedding, retrieval and answers |
+| [src/llm.py](src/llm.py), [src/db.py](src/db.py), [src/config.py](src/config.py) | LLM client, database schema, settings |
+| [tests/](tests) | Tests with fake models |
+| [openspec/](openspec) | Specs and change proposals |
+
+## Analysis and choices
 
 - **Backend/API:** Python 3.10+, FastAPI, Swagger UI (`/docs`).
-- **Frontend:** HTML/CSS/JavaScript thuần, gọi cùng origin.
-- **Vector store:** SQLite lưu vector dạng JSON trong bảng `chunks`. SQL lọc tenant, document và ngày hiệu lực **trước** khi Python tính cosine và lấy top-k. Đây là exact search, phù hợp dữ liệu nhỏ; không có ANN index, sẽ chậm khi dữ liệu lớn. SQLite `doc_scope` và `chunk_document` là metadata index, không phải vector index.
-- **Mô hình:** Sentence Transformers chạy local `sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2` cho cả câu hỏi và chunk; API tương thích OpenAI (`qwen-3.7-flash`) tạo câu trả lời. Câu hỏi và các chunk được chọn sẽ gửi tới nhà cung cấp LLM, vì vậy chỉ dùng tài liệu không nhạy cảm. Chiều vector được lấy từ model và lưu cùng tên model; từ chối nếu model/kích thước không khớp dữ liệu cũ. Đổi model cần database mới và ingest lại.
-- **Các ngưỡng:** cosine của chunk xếp đầu mặc định `0.30`; semantic split mặc định `0.55`, tối đa 1.200 ký tự/chunk. Đây là ngưỡng minh họa cần hiệu chỉnh bằng tập đánh giá thực tế; điểm cosine cao không chứng minh câu trả lời đúng.
+- **Frontend:** plain HTML/CSS/JavaScript, calling the same origin.
+- **Vector store:** SQLite stores vectors as JSON in the `chunks` table. SQL filters by tenant, document and validity date **before** Python computes cosine similarity and takes the top-k. This is exact search, which suits small data; there is no ANN index, so it will be slow on large data. The SQLite indexes `doc_scope` and `chunk_document` are metadata indexes, not vector indexes.
+- **Models:** Sentence Transformers runs `sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2` locally for both questions and chunks; an OpenAI-compatible API (`qwen-3.7-flash`) generates the answers. The question and the selected chunks are sent to the LLM provider, so use non-sensitive documents only. The vector dimension is taken from the model and stored with the model name; requests are rejected if the model or dimension does not match existing data. Changing the model requires a new database and re-ingestion.
+- **Thresholds:** the default cosine score required of the top-ranked chunk is `0.30`; the default semantic split threshold is `0.55`, with at most 1,200 characters per chunk. These are illustrative values that need calibration on a real evaluation set; a high cosine score does not prove that an answer is correct.
 
-### Luồng
+### Flow
 
 ```mermaid
 flowchart LR
@@ -20,7 +48,7 @@ flowchart LR
   E --> C[Split at low adjacent cosine or size limit]
   C --> V[Embed chunks]
   V --> DB[(SQLite documents + chunks + vectors)]
-  Q[Question + tenant + selected IDs] --> F[SQL filter tenant, IDs, validity]
+  Q[Question + session tenant + selected IDs] --> F[SQL filter tenant, IDs, validity]
   DB --> F
   F --> R[Embed question, cosine, top-k]
   R --> T{Score sufficient?}
@@ -30,7 +58,7 @@ flowchart LR
   X --> A[Answer + citations + retrieved chunks]
 ```
 
-Structure-based chunking chạy song song theo paragraph, lưu vector riêng; dùng `strategy: "structure"` ở `/api/search` để so sánh với `"semantic"` mặc định. Semantic chunking dùng cosine giữa từng cặp câu/đoạn liền kề, không chỉ chia theo độ dài. Với một paragraph chứa hai chủ đề, semantic có thể tách và tăng độ chính xác; structure giữ ngữ cảnh liền mạch hơn và không phụ thuộc embedding, nhưng có thể trộn chủ đề. Kết quả thực tế phụ thuộc model/ngưỡng; chưa có benchmark với embedding local trên máy này. Ví dụ kiểm thử có paragraph “Remote work three days. Annual leave eighteen days.”, embedding giả lập tách semantic thành 2 chunk và structure thành 1 chunk. Đây là kiểm thử thuật toán, không phải bằng chứng chất lượng retrieval của model thật.
+Structure-based chunking runs alongside semantic chunking, splits by paragraph and stores its own vectors; pass `strategy: "structure"` to `/api/search` to compare it with the default `"semantic"`. Semantic chunking uses the cosine similarity between each pair of adjacent sentences/paragraphs, not just length. When a paragraph covers two topics, semantic chunking can split it and improve precision; structure-based chunking keeps more continuous context and does not depend on embeddings, but it can mix topics. Actual results depend on the model and threshold; there is no benchmark with the local embedding model on this machine yet. For example, one test has the paragraph "Remote work three days. Annual leave eighteen days."; with fake embeddings, semantic chunking splits it into 2 chunks and structure-based chunking keeps 1 chunk. This tests the algorithm and is not evidence of retrieval quality with the real model.
 
 ### Data model
 
@@ -70,70 +98,85 @@ erDiagram
     text key PK
     text value
   }
+  USERS ||--o{ SESSIONS : has
+  USERS {
+    text username PK
+    text tenant_id
+    text role
+  }
+  SESSIONS {
+    text token_hash PK
+    text username FK
+    real created_at
+    real expires_at
+  }
 ```
 
-`documents` unique theo `(tenant_id, title, version)`; ngày hiệu lực inclusive. Upload version mới có cùng tenant và title, bắt đầu muộn hơn và chồng khoảng hiệu lực: hệ thống rút ngắn `valid_to` của version cũ đến ngày trước `valid_from` của version mới, trong cùng transaction. Version mới bắt đầu trước hoặc cùng ngày với version đang chồng lấn bị từ chối; các khoảng không chồng lấn có thể upload theo bất kỳ thứ tự nào. Xóa document cascade sang chunks. `query_logs` lưu dữ liệu câu hỏi và câu trả lời: chỉ dùng dữ liệu không nhạy cảm trong demo.
+`documents` is unique on `(tenant_id, title, version)`; validity dates are inclusive. When you upload a new version with the same tenant and title that starts later and overlaps an existing validity period, the system shortens the old version's `valid_to` to the day before the new version's `valid_from`, in the same transaction. A new version that starts before or on the same day as the version it overlaps is rejected; non-overlapping periods can be uploaded in any order. Deleting a document cascades to its chunks. `query_logs` stores question and answer data: use only non-sensitive data in the demo.
 
-## Chạy ứng dụng
+## Running the app
 
-1. Cài Python 3.10+ và đảm bảo có Internet để cài thư viện và tải model embedding lần đầu. Không cần Ollama. Model embedding sẽ được tải tự động vào `.cache/models` khi upload hoặc tìm kiếm lần đầu.
+1. Install Python 3.10+ and make sure you have Internet access to install the libraries and download the embedding model the first time. Ollama is not required. The embedding model is downloaded automatically to `.cache/models` on the first upload or search.
 
-2. Tại thư mục repo, tạo file cấu hình từ mẫu và điền base URL và API key của nhà cung cấp vào `.env`:
+2. In the repo directory, create the configuration file from the template and fill in the provider's base URL and API key in `.env`:
 
    ```sh
    cp .env.example .env
    ```
 
-   Đặt `LLM_BASE_URL` là base URL của provider (ví dụ `https://host/v1`, không gồm `/chat/completions`), `LLM_API_KEY` là key và `LLM_MODEL=qwen-3.7-flash`. Ứng dụng gọi `POST {LLM_BASE_URL}/chat/completions` với Bearer token và yêu cầu `response_format: {"type":"json_object"}`; provider/model cần hỗ trợ JSON mode. Kiểm tra chính xác base URL và model ID theo nhà cung cấp. Nếu trước đây bạn đã tạo `.env` với biến `DEEPSEEK_*`, hãy thay bằng các biến `LLM_*` mới.
+   Set `LLM_BASE_URL` to the provider's base URL (for example `https://host/v1`, without `/chat/completions`), `LLM_API_KEY` to the key and `LLM_MODEL=qwen-3.7-flash`. The app calls `POST {LLM_BASE_URL}/chat/completions` with a Bearer token and requests `response_format: {"type":"json_object"}`; the provider/model must support JSON mode. Check the exact base URL and model ID with your provider. If you previously created a `.env` with `DEEPSEEK_*` variables, replace them with the new `LLM_*` variables.
 
-   Các biến `OLLAMA_URL` và `EMBED_MODEL` cũ không còn được sử dụng; không cần xóa chúng để chạy. File `.env` được nạp tự động khi backend khởi động và đã được đưa vào `.gitignore`. Biến cũ `SCORE_THRESHOLD` không còn sử dụng; có thể đặt `RETRIEVAL_MIN_SCORE` để điều chỉnh ngưỡng mới. Không chia sẻ API key hoặc commit file này. Sau đó cài dependencies và chạy server:
-
-   ```sh
-   python3 -m venv .venv
-   . .venv/bin/activate
-   pip install -r requirements.txt
-   python scripts/create_samples.py
-   uvicorn app.main:app --reload
-   ```
-
-3. Trong terminal khác (cùng môi trường ảo), nạp 5 tài liệu mẫu một lần:
+   The old `OLLAMA_URL` and `EMBED_MODEL` variables are no longer used; you do not have to delete them to run the app. The `.env` file is loaded automatically when the backend starts and is already listed in `.gitignore`. The old `SCORE_THRESHOLD` variable is no longer used; set `RETRIEVAL_MIN_SCORE` to adjust the new threshold. Do not share the API key or commit this file. Then install the dependencies into `.venv` and start the server (`make run` is `uvicorn src.main:app` on `127.0.0.1:8000`; use `make run PORT=8001` for another port):
 
    ```sh
-   python scripts/seed.py
+   make setup
+   make run
    ```
 
-   Hoặc upload thủ công từ UI theo `sample_docs/manifest.json`. Chạy seed lần hai trên cùng database sẽ báo trùng version; muốn làm lại, dừng server và xóa `data.db` (dữ liệu demo sẽ mất).
-4. Mở `http://127.0.0.1:8000`, chọn tenant **Acme**, chọn các tài liệu và hỏi `How many days can I work from home?`. Trang `http://127.0.0.1:8000/docs` cho phép thử API; cung cấp header `X-Tenant-Id` cho từng request.
+3. In another terminal, load the 5 sample documents once (the script logs in as alice and carol):
 
-Cấu hình `LLM_API_KEY`, `LLM_MODEL`, `LLM_BASE_URL`, `DATABASE_PATH`, `LOCAL_EMBED_MODEL`, `RETRIEVAL_MIN_SCORE`, `CHUNK_THRESHOLD` trong `.env` hoặc biến môi trường. Biến môi trường đã đặt sẵn có ưu tiên. Service trả 503 nếu thiếu key hoặc embedding model không khả dụng, và 502 nếu API LLM trả lỗi. `/api/ask` chỉ gọi LLM nếu điểm chunk cao nhất đạt ngưỡng, sau đó gửi toàn bộ top 3 để LLM tìm bằng chứng và từ chối nếu không đủ thông tin; `/api/search` không gọi chat API. PDF scan không có text layer cần OCR ngoài phạm vi bài.
+   ```sh
+   make seed
+   ```
 
-### Ví dụ API
+   Or upload them manually from the UI following `sample_docs/manifest.json`. Running the seed script a second time on the same database reports a duplicate version; to start over, stop the server and delete `data.db` (the demo data will be lost).
+4. Open `http://127.0.0.1:8000`, choose **alice** as the demo user, select the documents and ask `How many days can I work from home?`. You can also try the API at `http://127.0.0.1:8000/docs`: run `POST /api/login` first and the browser sends the cookie with later requests.
+
+Configure `LLM_API_KEY`, `LLM_MODEL`, `LLM_BASE_URL`, `DATABASE_PATH`, `LOCAL_EMBED_MODEL`, `RETRIEVAL_MIN_SCORE`, `CHUNK_THRESHOLD`, `SESSION_TTL_HOURS` and `SESSION_COOKIE_SECURE` in `.env` or as environment variables. Environment variables that are already set take precedence. The service returns 503 if the key is missing or the embedding model is unavailable, and 502 if the LLM API returns an error. `/api/ask` calls the LLM only if the highest chunk score reaches the threshold; it then sends the whole top 3 so the LLM can find evidence, and declines to answer if there is not enough information. `/api/search` does not call the chat API. Scanned PDFs without a text layer need OCR, which is out of scope.
+
+### API example
 
 ```sh
-curl -X POST http://127.0.0.1:8000/api/search \
-  -H 'Content-Type: application/json' -H 'X-Tenant-Id: acme' \
+# Log in as alice and keep the session cookie in a file.
+curl -c cookies.txt -X POST http://127.0.0.1:8000/api/login \
+  -H 'Content-Type: application/json' -d '{"username":"alice"}'
+
+curl -b cookies.txt http://127.0.0.1:8000/api/documents
+
+curl -b cookies.txt -X POST http://127.0.0.1:8000/api/search \
+  -H 'Content-Type: application/json' \
   -d '{"question":"How many days can I work from home?","document_ids":[1,2,3,4],"top_k":3,"strategy":"semantic"}'
 ```
 
-ID trong ví dụ cần thay bằng ID từ `GET /api/documents`. Đổi `strategy` thành `structure` để so sánh danh sách chunk và score. `/api/ask` nhận `question`, `document_ids`; trả `status`, `answer`, `citations`, `chunks`. Các ID không thuộc tenant hoặc không còn hiệu lực không xuất hiện trong kết quả; chọn danh sách rỗng bị từ chối.
+Replace the IDs in the example with IDs from `GET /api/documents`. Change `strategy` to `structure` to compare the chunk lists and scores. `/api/ask` accepts `question` and `document_ids`, and returns `status`, `answer`, `citations` and `chunks`. IDs that do not belong to the tenant or are no longer valid do not appear in the results; an empty selection is rejected.
 
-## Kết quả kiểm thử và chẩn đoán
+## Test results and diagnosis
 
-Chạy `.venv/bin/python -m pytest -q`: **7 passed**. Các kiểm thử tích hợp dùng SQLite tạm, FastAPI TestClient và embedding/chat giả lập xác định; chúng không kiểm chứng chất lượng mô hình thật hoặc UI trên trình duyệt.
+Run `make test`: **47 passed**. No API key, `.env` file or model download is needed. The integration tests use a temporary SQLite database, the FastAPI TestClient and deterministic fake embeddings/chat; they do not verify the quality of the real models or the UI in a browser. The cases below cover retrieval; login and access rules are covered by [test_session_identity.py](tests/test_session_identity.py) and [test_document_access.py](tests/test_document_access.py).
 
-| Case | Kết quả / giới hạn |
+| Case | Result / limits |
 |---|---|
-| TC1 | Pass với model giả: câu hỏi “work from home” truy xuất chunk “Remote work”; chat giả trả 3 ngày và citation. Chưa xác nhận khả năng diễn đạt lại của embedding local và chat model thật. |
-| TC2 | Với embedding giả, remote current cosine **1.0**, annual leave **0.0**; hai chunk đủ điều kiện trong fixture này, không có top 3 thứ ba. Mapping giả chủ động đưa `home` và `remote` vào cùng vector; đây không phải bằng chứng về semantic model thật. Dùng ví dụ `/api/search` sau seed để ghi top 3 score thực tế. |
-| TC3 | Pass với model giả: câu hỏi cafeteria có vector trực giao, score dưới ngưỡng và trả `not enough information`. Với câu hỏi lạc đề nhưng similarity cao, chat còn phải nhận biết thiếu thông tin. |
-| TC4 | Pass: version cũ bị rút `valid_to` về 2024-12-31 và không được retrieval ở thời điểm kiểm thử; version mới được dùng. |
-| TC5 | Pass: chunk Northstar không vào retrieval Acme, kể cả khi ID được gửi; endpoint debug/delete cũng không truy cập được. |
-| TC6 | Pass: chỉ chọn Annual Leave thì không có chunk Remote Work và câu hỏi work from home bị từ chối với vector giả. |
-| TC7 | Pass cho kiểm tra cơ học: citation ID phải thuộc các chunk đã retrieve khi điểm cao nhất vượt ngưỡng; ID giả bị từ chối với lỗi 502; ID dạng `chunk:13` được chuẩn hóa và đối chiếu với chunk đã truy xuất. Chưa tự động chứng minh từng claim được chunk hỗ trợ: cần đọc đối chiếu hoặc dùng đánh giá entailment. |
-| TC8 | Ví dụ phân tích: hỏi “Does Acme allow five remote days?”; đoạn Northstar nói “five remote days” có thể giống câu hỏi nhất nhưng sai tenant. Filter loại nó trước top-k. Ngay trong cùng tenant, đoạn nói “five days are prohibited” cũng có thể giống câu hỏi hơn đoạn trả lời đúng: similarity không hiểu đầy đủ phủ định và hiệu lực. Chưa đo score thực tế. |
+| TC1 | Pass with fake models: the question "work from home" retrieves the "Remote work" chunk; the fake chat returns 3 days and a citation. The paraphrasing ability of the local embedding model and the real chat model has not been confirmed. |
+| TC2 | With fake embeddings, remote current has cosine **1.0** and annual leave **0.0**; only two chunks are eligible in this fixture, so there is no third top-3 result. The fake mapping deliberately puts `home` and `remote` in the same vector; this is not evidence about the real semantic model. Use the `/api/search` example after seeding to record real top-3 scores. |
+| TC3 | Pass with fake models: the cafeteria question has an orthogonal vector, scores below the threshold and returns `not enough information`. For an off-topic question with high similarity, the chat model still has to recognise that information is missing. |
+| TC4 | Pass: the old version's `valid_to` is shortened to 2024-12-31 and it is not retrieved at test time; the new version is used. |
+| TC5 | Pass: the Northstar chunk does not enter Acme retrieval, even when its ID is sent; the debug/delete endpoints cannot access it either. |
+| TC6 | Pass: when only Annual Leave is selected there is no Remote Work chunk, and the work-from-home question is declined with fake vectors. |
+| TC7 | Pass for the mechanical check: when the highest score passes the threshold, citation IDs must belong to the retrieved chunks; a fake ID is rejected with a 502 error; an ID such as `chunk:13` is normalised and checked against the retrieved chunks. Whether a chunk supports each claim is not proven automatically: that needs manual comparison or an entailment evaluation. |
+| TC8 | Worked example: for "Does Acme allow five remote days?", the Northstar passage "five remote days" may be the most similar to the question but belongs to the wrong tenant. The filter removes it before top-k. Even within one tenant, a passage saying "five days are prohibited" may be more similar to the question than the passage with the right answer: similarity does not fully understand negation or validity. Real scores have not been measured. |
 
-Để phân biệt lỗi: xem `/api/search` hoặc danh sách chunk. Nếu chunk đúng không nằm trong top-k, đây là vấn đề ingestion/chunking/filter/embedding/retrieval; nếu chunk đúng đã có nhưng câu trả lời sai hoặc trích dẫn không hỗ trợ, đây là vấn đề generation/grounding. Thử cả hai `strategy`, ghi câu hỏi, top 3 chunk/score và kiểm tra từng claim với nguồn.
+To tell failures apart, look at `/api/search` or the chunk list. If the right chunk is not in the top-k, the problem is in ingestion/chunking/filtering/embedding/retrieval; if the right chunk is there but the answer is wrong or the citation does not support it, the problem is in generation/grounding. Try both `strategy` values, record the question and the top 3 chunks/scores, and check each claim against its source.
 
-## Giới hạn demo
+## Demo limits
 
-`X-Tenant-Id` chỉ mô phỏng tenant, không phải xác thực hay phân quyền: người gọi có thể tự đổi header. Không triển khai công khai cho dữ liệu thật khi chưa bổ sung authentication, authorization, bảo vệ prompt injection và kiểm soát log. Hệ thống kiểm tra citation trỏ đúng chunk nhưng không đảm bảo nguồn thực sự chứng minh mọi claim; người dùng phải đối chiếu nội dung. Ngày hiệu lực dựa trên ngày cục bộ của server. Các yêu cầu embedding và API LLM đồng bộ có thể mất thời gian và các tệp lớn cần giải pháp background/index chuyên dụng.
+The login has no password, so it is not real authentication; run the app only on `127.0.0.1`. Do not deploy publicly with real data before replacing the demo login with real authentication such as SSO, enabling HTTPS with `SESSION_COOKIE_SECURE=true`, and adding prompt injection protection and log controls. `query_logs` still stores the full question text. The system checks that a citation points to a retrieved chunk but does not guarantee that the source actually proves every claim; users must compare the content themselves. Validity dates use the server's local date. Embedding and LLM API requests are synchronous and can take time, and large files need a dedicated background/indexing solution.

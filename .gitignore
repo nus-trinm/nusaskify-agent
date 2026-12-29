@@ -12,3 +12,6 @@ data.db
 !.env.example
 
 .cache/
+
+# Session cookies saved by the README curl example
+cookies.txt
