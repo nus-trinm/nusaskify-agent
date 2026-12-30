@@ -12,11 +12,11 @@ Items marked **Decide** need an answer in the proposal of that step. Everything 
 | 2 | Agent loop, routing, tracing | TC1, TC12 | Merged |
 | 3 | Ticket controls, approval, audit log | TC2, TC3, TC4 | Merged |
 | 4 | Attacks and masking | TC5, TC6, TC7, TC8 | Merged |
-| 5 | Failure handling | TC9, TC10 | Coded on `step-5-failure-handling` |
+| 5 | Failure handling | TC9, TC10 | Merged |
 | **6** | **Evaluation and alerts** | **TC11** | **Next** |
 | 7 | Proposal, architecture, evidence, final README | | Open |
 
-With step 5, 519 tests pass. The OpenSpec change `add-failure-handling` is active until step 5 is merged; finished ones are in `openspec/changes/archive/`.
+`main` passes 519 tests. There is no active OpenSpec change; finished ones are in `openspec/changes/archive/`.
 
 ## 2. Start here
 
@@ -48,7 +48,7 @@ Every step so far followed the same order:
 
 ## 4. Step 5: failure handling (TC9, TC10)
 
-Done; see "Failures and kill switches" in the README and the OpenSpec change `add-failure-handling`.
+Done; see "Failures and kill switches" in the README and the archived OpenSpec change `add-failure-handling`.
 
 ## 5. Step 6: evaluation and alerts (TC11)
 
