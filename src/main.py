@@ -31,3 +31,9 @@ app.include_router(runs_api.router)
 @app.get('/', include_in_schema=False)
 def index():
     return FileResponse(config.ROOT / 'static/index.html')
+
+
+@app.get('/documents/{document_id}', include_in_schema=False)
+def document_page(document_id: int):
+    """An empty page. Its script loads the text from the API, which checks the session and the tenant."""
+    return FileResponse(config.ROOT / 'static/document.html')

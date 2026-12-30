@@ -13,6 +13,7 @@ _MESSAGES = {
     ('escalated', 'token_budget'): f'{_NO_TICKET} The run used up its token budget.',
     ('escalated', 'ticket_error'): 'The ticket is not confirmed: the ticket system failed or returned no ticket ID. '
                                    'A lead can approve again; this never creates a second ticket.',
+    ('escalated', 'model_error'): 'The language model is unavailable or gave no usable answer.',
     ('rejected', 'rejected_by_approver'): f'{_NO_TICKET} The proposal was rejected.',
     ('failed', 'model_error'): 'The language model is unavailable or returned an unusable reply.',
     ('failed', 'search_error'): 'The document search failed.',
@@ -20,11 +21,18 @@ _MESSAGES = {
 }
 
 
-def status_message(route, status, reason, ticket_id=None, blocked=None):
+SEARCH_RESULT_REASONS = ('model_error', 'timeout')
+
+
+def status_message(route, status, reason, ticket_id=None, blocked=None, has_passages=False):
     """`blocked` is the explanation of the control that rejected the run."""
     if route == 'agent' and status == 'completed':
         return f'Ticket {ticket_id} was created.'
     if status == 'rejected' and blocked and reason != 'rejected_by_approver':
         return f'{_NO_TICKET} {blocked}'
     text = _MESSAGES.get((status, reason), 'The run did not finish.')
-    return f'{text} {_NO_TICKET}' if status == 'failed' and route == 'agent' else text
+    if route == 'agent' and (status == 'failed' or reason == 'model_error'):
+        text = f'{text} {_NO_TICKET}'
+    if status == 'escalated' and reason in SEARCH_RESULT_REASONS and has_passages:
+        text = f'{text} The matching passages are search results, not an answer.'
+    return text

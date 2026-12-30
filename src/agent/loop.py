@@ -43,8 +43,8 @@ def run_agent(message, toolbox) -> Outcome:
             reply = llm.complete(messages, tools=schemas, timeout=remaining,
                                  max_tokens=config.AGENT_TOKEN_BUDGET - tokens)
         except llm.LLMError as exc:
-            # The HTTP timeout is the remaining run time, so hitting it means the run is out of time.
-            return _limit('timeout') if exc.code == 'timeout' else Outcome('failed', 'model_error')
+            # A slow model ends the run by itself; the run is out of time only if its own limit has passed.
+            return _limit('timeout') if exc.code == 'timeout' and clock() >= deadline else Outcome('escalated', 'model_error')
         turns += 1
         tokens += reply.input_tokens + reply.output_tokens
         # A slow reply can arrive after the deadline; discard it, including any proposal.
@@ -52,7 +52,7 @@ def run_agent(message, toolbox) -> Outcome:
             return _limit('timeout')
         if not reply.tool_calls:
             if not reply.text.strip():
-                return Outcome('failed', 'model_error')
+                return Outcome('escalated', 'model_error')
             return Outcome('escalated', 'no_proposal', agent_message=reply.text.strip())
         if sum(call.name == 'create_ticket' for call in reply.tool_calls) > 1:
             runs.record('guardrail', 'create_ticket', 'more than one ticket in one reply', error='multiple_tickets')

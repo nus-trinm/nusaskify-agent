@@ -17,6 +17,7 @@ from fastapi.testclient import TestClient
 
 from src import config, db, llm, main
 from src.rag import embedding
+from src.resilience.breaker import CircuitBreaker
 
 REAL_LLM_CHAT = llm.llm_chat
 
@@ -36,6 +37,19 @@ def fake_embed(texts):
 def fake_chat(prompt):
     chunk_id=int(re.search(r'\[chunk:(\d+)\]',prompt.split('Excerpts:\n', 1)[1]).group(1))
     return json.dumps({'answer':'Up to three days per week.','citation_ids':[chunk_id]})
+
+
+@pytest.fixture(autouse=True)
+def failure_settings(tmp_path, monkeypatch):
+    """No retries, no waiting, and a new circuit breaker for each test. Tests of these features set their own values."""
+    monkeypatch.setattr(config, 'LLM_TIMEOUT_S', 30.0)
+    monkeypatch.setattr(config, 'TICKET_TIMEOUT_S', 5.0)
+    monkeypatch.setattr(config, 'MAX_RETRIES', 0)
+    monkeypatch.setattr(config, 'RETRY_BACKOFF_S', 0.0)
+    monkeypatch.setattr(config, 'BREAKER_FAILURES', 1000)
+    monkeypatch.setattr(config, 'SWITCHES_AT_START', {})
+    monkeypatch.setattr(config, 'ENV_FILE', tmp_path/'test.env')
+    monkeypatch.setattr(llm, 'breaker', CircuitBreaker())
 
 
 @pytest.fixture
@@ -162,12 +176,13 @@ def model_server():
 
 
 @contextmanager
-def running_server(database, model_url, output=None):
+def running_server(database, model_url, output=None, **settings):
     """Run the app in its own process and kill it at the end, as a crash would. `output` receives its log."""
     with socket.socket() as s:
         s.bind(('127.0.0.1', 0))
         port=s.getsockname()[1]
-    env={**os.environ, 'DATABASE_PATH':str(database), 'LLM_BASE_URL':model_url, 'LLM_API_KEY':'test', 'NO_PROXY':'127.0.0.1'}
+    env={**os.environ, 'DATABASE_PATH':str(database), 'LLM_BASE_URL':model_url, 'LLM_API_KEY':'test', 'NO_PROXY':'127.0.0.1',
+         'AGENT_ENABLED':'true', 'TICKET_CREATION_ENABLED':'true', 'FAKE_MODEL_TIMEOUT':'0', 'TICKET_SYSTEM_DOWN':'0', **settings}
     process=subprocess.Popen([sys.executable, '-m', 'uvicorn', 'src.main:app', '--host', '127.0.0.1', '--port', str(port), '--log-level', 'trace' if output else 'warning'],
                              cwd=config.ROOT, env=env, stdout=output, stderr=output)
     try:

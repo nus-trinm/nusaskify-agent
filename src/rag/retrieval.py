@@ -41,6 +41,11 @@ def is_relevant(results):
     return bool(results) and results[0]['score'] >= config.RETRIEVAL_MIN_SCORE
 
 
+def relevant_only(results):
+    """The passages worth showing without a model that sorts out the rest."""
+    return [c for c in results if c['score'] >= config.RETRIEVAL_MIN_SCORE]
+
+
 def _search(tenant_id, request):
     if not request.question.strip():
         raise HTTPException(422, 'Question must not be blank')
@@ -59,5 +64,6 @@ def _search(tenant_id, request):
     for row in rows:
         item = dict(row); chunk_vector = json.loads(item.pop('embedding'))
         item['score'] = round(embedding.cosine(vector,chunk_vector), 6)
+        item['link'] = f"/documents/{item['document_id']}#chunk-{item['id']}"
         results.append(item)
     return sorted(results, key=lambda x: (-x['score'],x['id']))[:request.top_k]

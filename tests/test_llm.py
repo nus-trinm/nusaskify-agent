@@ -33,7 +33,7 @@ def test_tool_call_and_usage(api):
     result = llm.complete(MESSAGES, tools=[{'type':'function'}], max_tokens=50, timeout=7)
     assert result.tool_calls == (llm.ToolCall('call-1', 'search_docs', '{"query": "leave"}'),)
     assert (result.text, result.input_tokens, result.output_tokens, result.tokens_estimated) == ('', 100, 20, False)
-    assert seen['json']['tools'] == [{'type':'function'}] and seen['json']['max_tokens'] == 50 and seen['timeout'] == 7
+    assert seen['json']['tools'] == [{'type':'function'}] and seen['json']['max_tokens'] == 50 and seen['timeout'].connect == 5 and seen['timeout'].read == pytest.approx(7, abs=0.5)
     assert 'response_format' not in seen['json']
 
 
@@ -58,6 +58,8 @@ def test_missing_usage_is_estimated(api, usage):
     ((200, ['unexpected']), 'invalid_response'),
     (httpx.ReadTimeout('SECRET'), 'timeout'),
     (httpx.ConnectError('SECRET'), 'network_error'),
+    (httpx.ConnectTimeout('SECRET'), 'network_error'),
+    (httpx.RemoteProtocolError('SECRET'), 'network_error'),
 ])
 def test_errors_have_a_safe_code(api, result, code):
     api(result)

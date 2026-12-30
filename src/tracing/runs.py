@@ -158,10 +158,14 @@ def get_steps(run_id):
     return steps
 
 
+# The provider may charge for these calls although no token count came back.
+_MAYBE_CHARGED = ('timeout', 'invalid_response')
+
+
 def totals(steps):
     """Sum a trace. The cost is unknown (None) if any model call has an unknown cost."""
     calls = [s for s in steps if s['input_tokens'] is not None]
-    costs = [s['cost'] for s in calls]
+    costs = [s['cost'] for s in calls] + [None for s in steps if s['type'] == 'model' and s['error'] in _MAYBE_CHARGED]
     return {'input_tokens': sum(s['input_tokens'] for s in calls),
             'output_tokens': sum(s['output_tokens'] for s in calls),
             'tokens_estimated': any(s['tokens_estimated'] for s in calls),
