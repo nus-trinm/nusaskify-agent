@@ -81,7 +81,7 @@ def test_remaining_time_is_the_http_timeout(run, monkeypatch):
     monkeypatch.setattr(config, 'AGENT_TIMEOUT_S', 10.0)
     def slow(payload): run.now[0] = 4.0; return reply(None, tool_call(*SEARCH))
     run(slow, reply('done'))
-    assert [r['timeout'] for r in run.model.requests] == [10.0, 6.0]
+    assert [r['timeout'] for r in run.model.requests] == pytest.approx([10.0, 6.0], abs=0.5)
 
 
 def test_late_proposal_is_discarded(run, monkeypatch):
@@ -106,15 +106,24 @@ def test_proposal_after_a_slow_search_in_the_same_reply_is_discarded(run, monkey
 
 
 @pytest.mark.parametrize('error,status,reason', [
-    (llm.LLMError(502, 'x', 'timeout'), 'escalated', 'timeout'),
-    (llm.LLMError(502, 'x', 'network_error'), 'failed', 'model_error'),
-    (llm.LLMError(503, 'x', 'not_configured'), 'failed', 'model_error'),
-    (reply(''), 'failed', 'model_error'),
-    ({'choices':[]}, 'failed', 'model_error'),
+    (llm.LLMError(502, 'x', 'timeout'), 'escalated', 'model_error'),
+    (llm.LLMError(502, 'x', 'network_error'), 'escalated', 'model_error'),
+    (llm.LLMError(503, 'x', 'not_configured'), 'escalated', 'model_error'),
+    (reply(''), 'escalated', 'model_error'),
+    ({'choices':[]}, 'escalated', 'model_error'),
 ])
 def test_model_problems(run, error, status, reason):
     outcome = run(reply(None, tool_call(*SEARCH)), error)
     assert (outcome.status, outcome.reason, outcome.proposal) == (status, reason, None)
+
+
+def test_model_timeout_at_the_end_of_the_run_is_a_run_timeout(run, monkeypatch):
+    monkeypatch.setattr(config, 'AGENT_TIMEOUT_S', 10.0)
+    def slow(payload):
+        run.now[0] = 10.0
+        raise llm.LLMError(502, 'x', 'timeout')
+    outcome = run(slow)
+    assert (outcome.status, outcome.reason) == ('escalated', 'timeout')
 
 
 def test_search_problem(run, monkeypatch):

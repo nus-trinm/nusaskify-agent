@@ -16,10 +16,14 @@ class InvalidAnswer(HTTPException):
 
 
 def answer_question(tenant_id, question, document_ids):
+    """Answer with citations. Without a usable model reply, return only the relevant passages."""
     chunks = retrieval.retrieve(tenant_id, retrieval.SearchQuery(question, document_ids))
     # Gate on the best match, but pass the whole retrieved set: a relevant
     # supporting passage may rank below a less relevant high-scoring chunk.
-    text, ids = generate(question, chunks) if retrieval.is_relevant(chunks) else ('not enough information', [])
+    try:
+        text, ids = generate(question, chunks) if retrieval.is_relevant(chunks) else ('not enough information', [])
+    except (llm.LLMError, InvalidAnswer):
+        return {'status': 'search_results_only', 'answer': '', 'citations': [], 'chunks': retrieval.relevant_only(chunks)}
     return {'status': 'answered' if ids else 'not_enough_information', 'answer': text,
             'citations': [c for c in chunks if c['id'] in ids], 'chunks': chunks}
 

@@ -57,3 +57,10 @@ The system SHALL add the decision and the ticket creation to the trace of the or
 #### Scenario: Blocked by a control
 - **WHEN** a ticket control blocks a run
 - **THEN** the trace contains a guardrail step with the name of the control and the reason
+
+### Requirement: Unknown cost of failed model calls
+The system MUST report the cost of a run as unknown if a model call timed out or returned an unusable reply, because the provider may charge for it.
+
+#### Scenario: Model call times out
+- **WHEN** a model call in a run times out and prices are configured
+- **THEN** the cost of the run is reported as unknown, not as zero

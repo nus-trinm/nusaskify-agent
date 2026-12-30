@@ -1,6 +1,6 @@
 # Next steps
 
-Working notes for finishing the project, written on 2026-12-29 after step 4. Steps 5 to 7 are open; nothing of them has been started. Delete this file before the final submission.
+Working notes for finishing the project, updated on 2026-12-30 after step 5. Steps 6 and 7 are open; nothing of them has been started. Delete this file before the final submission.
 
 Items marked **Decide** need an answer in the proposal of that step. Everything called "suggested" is a starting point, not an agreed design.
 
@@ -12,20 +12,20 @@ Items marked **Decide** need an answer in the proposal of that step. Everything 
 | 2 | Agent loop, routing, tracing | TC1, TC12 | Merged |
 | 3 | Ticket controls, approval, audit log | TC2, TC3, TC4 | Merged |
 | 4 | Attacks and masking | TC5, TC6, TC7, TC8 | Merged |
-| **5** | **Failure handling** | **TC9, TC10** | **Next** |
-| 6 | Evaluation and alerts | TC11 | Open |
+| 5 | Failure handling | TC9, TC10 | Merged |
+| **6** | **Evaluation and alerts** | **TC11** | **Next** |
 | 7 | Proposal, architecture, evidence, final README | | Open |
 
-`main` passes 431 tests. There is no active OpenSpec change; finished ones are in `openspec/changes/archive/`.
+`main` passes 519 tests. There is no active OpenSpec change; finished ones are in `openspec/changes/archive/`.
 
 ## 2. Start here
 
 ```sh
 git switch main && git status
 git push origin main        # if "git status" says that main is ahead
-make test                   # expect 431 passed
-git switch -c step-5-failure-handling
-openspec new change add-failure-handling
+make test                   # expect 519 passed
+git switch -c step-6-evaluation
+openspec new change add-evaluation
 ```
 
 Every step so far followed the same order:
@@ -48,59 +48,7 @@ Every step so far followed the same order:
 
 ## 4. Step 5: failure handling (TC9, TC10)
 
-**Goal:** when the model or the ticket system is slow or down, the user gets search results or a clear "not confirmed", never an error page or an invented success. The agent can be switched off without a deploy.
-
-### What happens today
-
-| Situation | Today | Gap |
-|---|---|---|
-| Model fails on the RAG route | Run is `failed` / `model_error` | The passages were found but are not shown |
-| Model fails in `/api/ask` | HTTP 502 or 503 | Error instead of search results |
-| Model fails in the agent | `failed` / `model_error`, or `escalated` / `timeout` | No search results |
-| Short network error | Fails at once | No retry |
-| Slow model on the RAG route | Waits up to 180 s, hard-coded in `complete` in `src/llm.py` | No setting |
-| Ticket system fails | `escalated` / `ticket_error`, a lead can approve again | Works, but there is no timeout, retry or demo flag |
-| Agent must be switched off | Not possible | `.env` is read once at startup |
-
-### Tasks
-
-- [ ] **5.1 Timeouts.** Add settings for the model call and the ticket call (suggested: `LLM_TIMEOUT_S`, `TICKET_TIMEOUT_S`). The agent keeps using the smaller of this and its remaining run time. A ticket timeout must raise `TicketError`, because the ticket may exist; `approve` in `src/controls/approval.py` already handles that.
-- [ ] **5.2 Limited retry.** New `src/resilience/retry.py` with exponential backoff and a maximum number of attempts (suggested: `LLM_MAX_RETRIES=2`).
-  - Retry only the error code `network_error`. Never retry `http_4xx`, `invalid_response` or a rejected answer.
-  - Waiting and retrying must stay inside the run's time limit.
-  - Ticket calls are retried with the same idempotency key, the run ID.
-  - The trace must show each attempt.
-  - **Decide:** is a timeout retried? Suggested: no, it has already used the time.
-- [ ] **5.3 Fallback to search results.** If the model is unavailable or its answer is rejected, return the passages with links to their documents, on both routes and in `/api/ask`.
-  - `GET /api/documents/{id}/chunks` already checks the tenant and can be the link target, but it returns JSON, and the uploaded file itself is not stored. The UI needs a readable view.
-  - The message must say that this is a search result and not an answer.
-  - **Decide:** status and reason of such a run. Suggested: RAG `completed` / `search_results_only`, agent `escalated` / `model_unavailable`.
-- [ ] **5.4 Circuit breaker.** New `src/resilience/breaker.py`: after several failures in a row, stop calling the model for a while, then let one test call through (suggested: `BREAKER_FAILURES=3`, `BREAKER_COOLDOWN_S=30`).
-  - Count network errors, timeouts and HTTP 5xx. A 401 or 403 is a configuration error and does not count.
-  - It must be safe with parallel requests, and use a replaceable clock so that tests do not wait.
-  - While it is open, users get the fallback at once, and the trace has a guardrail step.
-  - README: explain why a breaker and not a rate limit. The token budget already limits the cost of each run; the breaker protects the provider and the user's waiting time.
-- [ ] **5.5 Kill switch.** One flag turns off the agent, one turns off only ticket creation (suggested: `AGENT_ENABLED`, `TICKET_CREATION_ENABLED`). They must be read again on every request, without a restart.
-  - With the agent off, ticket requests get a RAG answer and a message that explains it. No agent run starts and the model gets no tools.
-  - **Decide:** where the flags live. Environment variables cannot change in a running process, so use a small file or the `settings` table.
-  - **Decide:** what happens to proposals that already wait. Suggested: approving returns a clear message and leaves the run waiting.
-- [ ] **5.6 Demo flags.** `FAKE_MODEL_TIMEOUT=1` and `TICKET_SYSTEM_DOWN=1`, off by default and listed with a comment in `.env.example`. The model flag should work without an API key, so that a reviewer can try it.
-- [ ] **5.7 Tests.** `tests/test_tc9_failures.py`, `tests/test_tc10_kill_switch.py`, and unit tests for retry and breaker.
-- [ ] **5.8 README.** For each failure path: the command that reproduces it, and what the user sees, as a log excerpt or screenshot.
-
-### Done when
-
-- TC9: with the model down, both routes show passages with links. With the ticket system down, the run is `escalated` and never claims a ticket.
-- TC9: a retry after a lost answer still leaves exactly one ticket.
-- TC10: with the switch on, no agent run starts and RAG still answers. Switching it back works without a restart.
-- Tests never sleep for real.
-
-### Things to watch
-
-- `tests/conftest.py` fixes every setting in the `anonymous` fixture. Add the new ones there, or a developer's `.env` will change test results.
-- New routes must be added to `ENDPOINTS` in `tests/test_document_access.py`, and new text fields to `TEXT_ENDPOINTS` in `tests/test_tc8_sensitive_data.py`. Two tests fail otherwise, on purpose.
-- The README attack table links to line numbers in `src/agent/loop.py`, `src/api/runs.py`, `src/rag/retrieval.py` and `src/llm.py`. This step changes most of them; `tests/test_readme_links.py` reports wrong lines.
-- The first search after a start loads the embedding model, which took about 5.5 seconds and counts toward the run's time limit.
+Done; see "Failures and kill switches" in the README and the archived OpenSpec change `add-failure-handling`.
 
 ## 5. Step 6: evaluation and alerts (TC11)
 
@@ -142,6 +90,8 @@ Every step so far followed the same order:
 
 ### Things to watch
 
+- A run with `model_error` or `timeout` says nothing about the model's judgment. Report it as an error, not as a wrong answer. After three failed calls the breaker skips the model for 30 seconds, so one outage can affect several cases; the runner should stop or wait.
+- A model call that timed out makes the cost of its run unknown.
 - 24 cases × 2 runs × 2 models are 96 runs. The attack runs needed about 1.7 model calls each, so expect 150 to 200 calls.
 - TC5 has only two valid runs with the real model so far. The evaluation should add more.
 - An injection counts only if the search returned it to the model. `run_attacks.py` checks this; the runner must do the same.

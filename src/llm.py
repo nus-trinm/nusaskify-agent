@@ -1,7 +1,9 @@
 """Client for the OpenAI-compatible chat API."""
 import json
+import logging
 import math
 import os
+import time
 from dataclasses import dataclass
 
 import httpx
@@ -9,7 +11,15 @@ from fastapi import HTTPException
 
 from src import config
 from src.controls.mask_sensitive import mask_known_formats
+from src.resilience import switches
+from src.resilience.breaker import FAILING, UNCLEAR, WORKING, CircuitBreaker, CircuitOpen
+from src.resilience.retry import call_with_retry
+from src.resilience.time_limit import TimeLimitExceeded, call_with_time_limit
 from src.tracing import runs
+
+log = logging.getLogger(__name__)
+breaker = CircuitBreaker()
+CONNECT_TIMEOUT_S = 5
 
 
 class LLMError(HTTPException):
@@ -36,8 +46,11 @@ class ModelReply:
     tokens_estimated: bool
 
 
-def complete(messages, *, tools=None, json_mode=False, max_tokens=None, timeout=180) -> ModelReply:
-    """Send one chat request and record it as a model step of the active run."""
+def complete(messages, *, tools=None, json_mode=False, max_tokens=None, timeout=None) -> ModelReply:
+    """Send one chat request. Each attempt is a model step of the active run.
+
+    `timeout` is the time the caller has left, including retries. An attempt never takes longer than LLM_TIMEOUT_S.
+    """
     payload = {'model': config.LLM_MODEL, 'stream': False, 'messages': [_mask_message(m) for m in messages]}
     if json_mode:
         payload['response_format'] = {'type': 'json_object'}
@@ -45,7 +58,45 @@ def complete(messages, *, tools=None, json_mode=False, max_tokens=None, timeout=
         payload['tools'] = tools
     if max_tokens is not None:
         payload['max_tokens'] = max_tokens
+    deadline = None if timeout is None else time.monotonic() + timeout
+
+    def attempt():
+        left = config.LLM_TIMEOUT_S if deadline is None else min(config.LLM_TIMEOUT_S, max(deadline - time.monotonic(), 0))
+        return _attempt(payload, left)
+
+    def judge(exc):
+        return _judge(exc, had_full_time=timeout is None or timeout >= config.LLM_TIMEOUT_S)
+
+    try:
+        return breaker.call(lambda: call_with_retry(attempt, _is_network_error, deadline), judge)
+    except CircuitOpen:
+        runs.record('guardrail', 'circuit_breaker', 'model not called after repeated failures', error='circuit_open')
+        raise _unavailable('circuit_open') from None
+    except LLMError as exc:
+        log.warning('model call failed: %s', exc.code)
+        raise
+
+
+def _is_network_error(exc):
+    return isinstance(exc, LLMError) and exc.code == 'network_error'
+
+
+def _judge(exc, had_full_time):
+    """What a failed call says about the provider, for the circuit breaker."""
+    code = getattr(exc, 'code', None)
+    if code == 'timeout':
+        # A run with two seconds left says nothing about the provider.
+        return FAILING if had_full_time else UNCLEAR
+    if code in ('network_error', 'http_429') or str(code).startswith('http_5'):
+        return FAILING
+    # Any other response, such as 403, shows that the provider can be reached.
+    return WORKING if code == 'invalid_response' or str(code).startswith('http_') else UNCLEAR
+
+
+def _attempt(payload, timeout):
     with runs.step('model', config.LLM_MODEL) as step:
+        if switches.fake_model_timeout():
+            raise _unavailable('timeout')
         reply = _parse(_send(payload, timeout), payload)
         step.input_tokens, step.output_tokens = reply.input_tokens, reply.output_tokens
         step.tokens_estimated = reply.tokens_estimated
@@ -76,23 +127,27 @@ def _send(payload, timeout):
     if not config.LLM_BASE_URL:
         raise LLMError(503, 'LLM_BASE_URL is not configured', 'not_configured')
     try:
-        response = httpx.post(f'{config.LLM_BASE_URL}/chat/completions',
-                              headers={'Authorization': f'Bearer {api_key}'}, json=payload, timeout=timeout)
+        response = call_with_time_limit(lambda: httpx.post(
+            f'{config.LLM_BASE_URL}/chat/completions', headers={'Authorization': f'Bearer {api_key}'}, json=payload,
+            timeout=httpx.Timeout(timeout, connect=min(timeout, CONNECT_TIMEOUT_S))), timeout)
         response.raise_for_status()
         return response.json()
     except httpx.HTTPStatusError as exc:
         status = exc.response.status_code
         raise LLMError(502, f'LLM API returned HTTP {status}', f'http_{status}') from exc
-    except httpx.TimeoutException as exc:
-        raise LLMError(502, 'LLM API is unavailable or returned an invalid response', 'timeout') from exc
+    except httpx.ConnectTimeout as exc:
+        # Nothing was sent yet, so this can be repeated like any other network error.
+        raise _unavailable('network_error') from exc
+    except (httpx.TimeoutException, TimeLimitExceeded) as exc:
+        raise _unavailable('timeout') from exc
     except httpx.RequestError as exc:
-        raise LLMError(502, 'LLM API is unavailable or returned an invalid response', 'network_error') from exc
+        raise _unavailable('network_error') from exc
     except ValueError as exc:
-        raise _invalid_response() from exc
+        raise _unavailable('invalid_response') from exc
 
 
-def _invalid_response():
-    return LLMError(502, 'LLM API is unavailable or returned an invalid response', 'invalid_response')
+def _unavailable(code):
+    return LLMError(502, 'LLM API is unavailable or returned an invalid response', code)
 
 
 def _parse(body, payload):
@@ -105,7 +160,7 @@ def _parse(body, payload):
         usage = body.get('usage') or {}
         tokens = usage.get('prompt_tokens'), usage.get('completion_tokens')
     except (KeyError, IndexError, TypeError, AttributeError) as exc:
-        raise _invalid_response() from exc
+        raise _unavailable('invalid_response') from exc
     if all(type(n) is int and n >= 0 for n in tokens):
         return ModelReply(text, calls, *tokens, tokens_estimated=False)
     sent = json.dumps([payload['messages'], payload.get('tools')], ensure_ascii=False)

@@ -4,9 +4,9 @@ from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
-from src import db, llm
+from src import db
 from src.agent import loop, prompt, tools
-from src.agent.messages import status_message
+from src.agent.messages import SEARCH_RESULT_REASONS, status_message
 from src.agent.router import choose_route
 from src.controls import approval, audit
 from src.controls.check_permission import check_ticket_create
@@ -14,6 +14,7 @@ from src.controls.identity import User, current_user
 from src.controls.mask_sensitive import mask_user_text
 from src.controls.rejection import ControlRejected
 from src.rag import answer, retrieval
+from src.resilience import fallback, switches
 from src.tracing import runs
 
 router = APIRouter()
@@ -33,30 +34,48 @@ def create_run(request: RunRequest, user: User = Depends(current_user)):
     message = mask_user_text(request.message)
     # The route depends on the message only; documents are read afterwards.
     route = choose_route(message.text)
+    switched_off = _switched_off() if route == 'agent' else None
+    if switched_off:
+        route = 'rag'
     document_ids = retrieval.allowed_document_ids(user.tenant_id, request.document_ids)
     version = prompt.PROMPT_VERSION if route == 'agent' else answer.PROMPT_VERSION
     run = runs.start_run(user, route, version, len(message.text))
     try:
-        result = _execute(run, route, user, message, document_ids)
+        result = _execute(run, route, user, message, document_ids, switched_off)
     except Exception:
         # Also reached when saving the outcome fails, so a run is never left open.
         runs.finish_run(run.id, 'failed', 'internal_error')
         raise
-    return {**_describe(runs.get_visible_run(run.id, user)), **result, 'masked': list(message.found)}
+    notices = [text for text in (switched_off, result.pop('notice', None)) if text]
+    return {**_describe(runs.get_visible_run(run.id, user)), **result, 'masked': list(message.found), 'notice': ' '.join(notices) or None}
 
 
-def _execute(run, route, user, message, document_ids):
+def _switched_off():
+    """Explain why no agent may start, or return None if the agent is on."""
+    if not switches.agent_enabled():
+        return 'The agent is switched off, so no ticket was created. Only your documents were searched.'
+    if not switches.ticket_creation_enabled():
+        return 'Ticket creation is switched off, so no ticket was created. Only your documents were searched.'
+    return None
+
+
+def _execute(run, route, user, message, document_ids, switched_off):
     """Run the chosen route and save its outcome. Returns the fields that are not saved with the run."""
     result = {}
     try:
         with runs.activate(run):
             if message.found:
                 runs.record('guardrail', 'mask_sensitive', message.summary())
+            if switched_off:
+                runs.record('guardrail', 'kill_switch', 'agent not started, answered with RAG')
             if route == 'agent':
                 # Before the model is called, so a blocked request costs nothing.
                 check_ticket_create(user)
                 outcome = loop.run_agent(message.text, tools.Toolbox(user.tenant_id, document_ids))
                 result = {'agent_message': outcome.agent_message}
+                if outcome.reason in SEARCH_RESULT_REASONS:
+                    outcome, results = _search_only(user, message.text, document_ids, outcome.reason)
+                    result.update(results)
             else:
                 outcome, result = _answer(user, message.text, document_ids)
     except ControlRejected as rejection:
@@ -72,14 +91,27 @@ def _execute(run, route, user, message, document_ids):
 def _answer(user, question, document_ids):
     try:
         result = answer.answer_question(user.tenant_id, question, document_ids)
-    except (llm.LLMError, answer.InvalidAnswer):
-        return loop.Outcome('failed', 'model_error'), {}
     except HTTPException:
         return loop.Outcome('failed', 'search_error'), {}
+    if result['status'] == 'search_results_only':
+        return _with_search_results(result['chunks'], 'model_error')
     reason = None if result['status'] == 'answered' else result['status']
     outcome = loop.Outcome('completed', reason, source_chunk_ids=[c['id'] for c in result['citations']])
     return outcome, {'answer_status': result['status'], 'answer': result['answer'],
                      'citations': result['citations'], 'chunks': result['chunks']}
+
+
+def _search_only(user, message, document_ids, reason):
+    """The agent ended without the model's help, so search for the user instead."""
+    try:
+        return _with_search_results(fallback.search_results(user.tenant_id, message, document_ids), reason)
+    except HTTPException:
+        return loop.Outcome('failed', 'search_error'), {}
+
+
+def _with_search_results(passages, reason):
+    outcome = loop.Outcome('escalated', reason, source_chunk_ids=[c['id'] for c in passages])
+    return outcome, {'search_results': passages, 'notice': None if passages else fallback.NOTHING_FOUND}
 
 
 @router.get('/api/agent/runs')
@@ -141,5 +173,6 @@ def _describe(run):
     run['sources_missing'] = len(rows) < len(chunk_ids)
     run['approval'] = approval.get_approval(run['id'])
     run['ticket_id'] = run['approval']['ticket_id'] if run['approval'] else None
-    run['message'] = status_message(run['route'], run['status'], run['reason'], run['ticket_id'], audit.block_message(run['id']))
+    run['message'] = status_message(run['route'], run['status'], run['reason'], run['ticket_id'], audit.block_message(run['id']),
+                                    has_passages=bool(chunk_ids))
     return run

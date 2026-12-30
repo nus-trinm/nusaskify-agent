@@ -8,15 +8,24 @@ from datetime import datetime
 
 from fastapi import HTTPException
 
-from src import db
+from src import config, db
 from src.controls import audit
 from src.controls.check_approval import ApprovalRefused, check_approval
 from src.controls.check_permission import check_ticket_create
 from src.controls.check_ticket_args import check_ticket_args
 from src.controls.identity import User
 from src.controls.rejection import ControlRejected
+from src.resilience import switches
+from src.resilience.retry import call_with_retry
+from src.resilience.time_limit import TimeLimitExceeded, call_with_time_limit
 from src.tickets import system
 from src.tracing import runs
+
+
+class TicketCreationOff(HTTPException):
+    """The kill switch is on. The run is not changed, so a lead can approve it later."""
+    def __init__(self):
+        super().__init__(503, 'Ticket creation is switched off. The run was not changed; try again later.')
 
 
 def store_proposal(run_id, user, proposal, source_chunk_ids):
@@ -65,7 +74,12 @@ def reject(run, approver):
 def approve(run, approver):
     """Approve a waiting run and create its ticket. Safe to repeat: a run never gets a second ticket."""
     _check_approver(run, approver, 'approve')
-    claim = _claim(run, approver)
+    try:
+        claim = _claim(run, approver)
+    except TicketCreationOff as exc:
+        with db.connect() as conn:
+            audit.write(conn, 'approval_refused', approver.username, run['tenant_id'], run['id'], action='approve', message=exc.detail)
+        raise
     if claim is None:
         return
     proposal, waited = claim
@@ -74,12 +88,7 @@ def approve(run, approver):
         if waited is not None:
             runs.record('approval', 'approve', 'approved', latency_ms=waited)
         try:
-            with runs.step('tool', 'ticket_system') as step:
-                step.summary = 'no ticket ID received'
-                ticket_id = system.create_ticket(run['id'], tenant_id=run['tenant_id'], requested_by=run['username'], **proposal)
-                if not isinstance(ticket_id, str) or not ticket_id.strip():
-                    raise system.TicketError('no_ticket_id')
-                step.summary = 'ticket ID received'
+            ticket_id = call_with_retry(lambda: _request_ticket(run, proposal), _is_unreachable)
         except Exception as exc:
             # Whatever went wrong, the ticket may exist. Report it as unconfirmed, never as done.
             ticket_id, error = None, getattr(exc, 'code', type(exc).__name__)
@@ -93,12 +102,33 @@ def approve(run, approver):
             audit.write(conn, 'ticket_failed', approver.username, run['tenant_id'], run['id'], error=error)
 
 
+def _request_ticket(run, proposal):
+    """One attempt. Every attempt for a run uses the run ID as key, so a late or lost ticket is found again."""
+    with runs.step('tool', 'ticket_system') as step:
+        step.summary = 'no ticket ID received'
+        try:
+            ticket_id = call_with_time_limit(lambda: system.create_ticket(
+                run['id'], tenant_id=run['tenant_id'], requested_by=run['username'], **proposal), config.TICKET_TIMEOUT_S)
+        except TimeLimitExceeded:
+            raise system.TicketError('timeout') from None
+        if not isinstance(ticket_id, str) or not ticket_id.strip():
+            raise system.TicketError('no_ticket_id')
+        step.summary = 'ticket ID received'
+        return ticket_id
+
+
+def _is_unreachable(exc):
+    return isinstance(exc, system.TicketError) and exc.code == 'ticket_system_unavailable'
+
+
 def _claim(run, approver):
     """Take the run for ticket creation. Return its proposal and waiting time, or None if a ticket already exists."""
     blocked = None
     with db.connect() as conn:
         conn.execute('BEGIN IMMEDIATE')
-        before = conn.execute('SELECT status FROM agent_runs WHERE id=?', (run['id'],)).fetchone()['status']
+        before, reason = conn.execute('SELECT status, reason FROM agent_runs WHERE id=?', (run['id'],)).fetchone()
+        if (before == 'waiting_approval' or reason == 'ticket_error') and not switches.ticket_creation_enabled():
+            raise TicketCreationOff()
         # Only one request can move the run to 'running', so only one calls the ticket system.
         claimed = conn.execute("""UPDATE agent_runs SET status='running', reason=NULL, finished_at=NULL
                                   WHERE id=? AND id IN (SELECT run_id FROM approvals)

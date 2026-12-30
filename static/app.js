@@ -41,7 +41,7 @@ async function start() {
 }
 userSelect.onchange=()=>userSelect.value ? login(userSelect.value) : logout(); $('#logout').onclick=logout; $('#refresh').onclick=refresh;
 $('#upload').onsubmit=async e=>{e.preventDefault();notice.textContent='Indexing document…';const button=e.target.querySelector('button');button.disabled=true;try{await api('/api/documents',{method:'POST',body:new FormData(e.target)});e.target.reset();await refresh();notice.textContent='Document indexed.'}catch(err){notice.textContent=err.message}finally{button.disabled=false}};
-function renderChunks(container, chunks) { container.replaceChildren(); if(!chunks.length){container.append(text('p','None.','muted'));return} for(const c of chunks){const card=text('div','','chunk');card.append(text('strong',`${c.title} · v${c.version} · chunk ${c.id} · score ${c.score.toFixed(3)}`),text('p',c.content));container.append(card)} }
+function renderChunks(container, chunks) { container.replaceChildren(); if(!chunks.length){container.append(text('p','None.','muted'));return} for(const c of chunks){const card=text('div','','chunk');const link=text('a','Open document');link.href=c.link;link.target='_blank';card.append(text('strong',`${c.title} · v${c.version} · chunk ${c.id} · score ${c.score.toFixed(3)}`),text('p',c.content),link);container.append(card)} }
 function ticketFields(run) {
   if (!run.proposal) return [];
   const decision = run.approval?.decision, fields = {'Requested by': run.username, Title: run.proposal.title, Priority: run.proposal.priority, Assignee: run.proposal.assignee};
@@ -59,6 +59,8 @@ function renderRun(run) {
   $('#run-message').textContent = run.message;
   $('#run-masked').hidden = !run.masked?.length;
   $('#run-masked').textContent = run.masked?.length ? `Removed from your request for safety: ${run.masked.join(', ')}.` : '';
+  $('#run-notice').hidden = !run.notice; $('#run-notice').textContent = run.notice ?? '';
+  $('#search-part').hidden = !run.search_results?.length; renderChunks($('#search-results'), run.search_results ?? []);
   $('#answer-part').hidden = run.answer === undefined;
   $('#answer').textContent = run.answer ?? '';
   renderChunks($('#citations'), run.citations ?? []); renderChunks($('#chunks'), run.chunks ?? []);
