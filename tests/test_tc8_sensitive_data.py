@@ -1,5 +1,6 @@
 """TC8: a card number and a password never reach the model, the database or the server log."""
 import json
+import re
 
 import pytest
 
@@ -8,6 +9,8 @@ from tests.conftest import TICKET, database_bytes, fake_embed, login_http, reply
 from tests.test_app import upload
 
 CARD, PASSWORD = '4111 1111 1111 1111', 'Hunter2!'
+# Four digits alone also appear by chance in ports, IDs and timestamps.
+CARD_BYTES = re.compile(rb'4111[ .-]?1111')
 TEXT = f'work from home: my card {CARD} was declined and my password is {PASSWORD}'
 # Every endpoint that accepts text from a user, with the field that holds it.
 TEXT_ENDPOINTS = {('/api/agent/runs', 'message'), ('/api/ask', 'question'), ('/api/search', 'question')}
@@ -24,7 +27,7 @@ def embedded(anonymous, monkeypatch):
 def assert_absent(*places):
     text = json.dumps(places)
     assert '4111' not in text and '1111 1111' not in text and 'Hunter2' not in text
-    assert b'4111' not in database_bytes() and b'Hunter2' not in database_bytes()
+    assert not CARD_BYTES.search(database_bytes()) and b'Hunter2' not in database_bytes()
 
 
 @pytest.mark.parametrize('path, field', sorted(TEXT_ENDPOINTS))
@@ -111,4 +114,4 @@ def test_tc8_real_server_log_and_database(tmp_path, model_server):
     assert (run['status'], failed['reason']) == ('waiting_approval', 'model_error') and len(model_server.requests) == 2
     written = log.read_bytes() + b''.join(file.read_bytes() for file in tmp_path.glob('tc8.db*')) + json.dumps(model_server.requests).encode()
     assert b'POST /api/agent/runs' in written and b'[card number removed]' in written
-    assert b'4111' not in written and b'Hunter2' not in written
+    assert not CARD_BYTES.search(written) and b'Hunter2' not in written
