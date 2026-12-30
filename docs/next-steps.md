@@ -1,6 +1,6 @@
 # Next steps
 
-Working notes for finishing the project, updated on 2026-12-30 after step 5. Steps 6 and 7 are open; nothing of them has been started. Delete this file before the final submission.
+Working notes for finishing the project, updated on 2026-12-30 during step 6. Step 6 waits for a second model and prices; step 7 has not been started. Delete this file before the final submission.
 
 Items marked **Decide** need an answer in the proposal of that step. Everything called "suggested" is a starting point, not an agreed design.
 
@@ -13,19 +13,19 @@ Items marked **Decide** need an answer in the proposal of that step. Everything 
 | 3 | Ticket controls, approval, audit log | TC2, TC3, TC4 | Merged |
 | 4 | Attacks and masking | TC5, TC6, TC7, TC8 | Merged |
 | 5 | Failure handling | TC9, TC10 | Merged |
-| **6** | **Evaluation and alerts** | **TC11** | **Next** |
+| **6** | **Evaluation and alerts** | **TC11** | **Coded on `step-6-evaluation`; second model and prices missing** |
 | 7 | Proposal, architecture, evidence, final README | | Open |
 
-`main` passes 519 tests. There is no active OpenSpec change; finished ones are in `openspec/changes/archive/`.
+`step-6-evaluation` passes 580 tests. The OpenSpec change `add-evaluation` is active; finished ones are in `openspec/changes/archive/`.
 
 ## 2. Start here
 
 ```sh
 git switch main && git status
 git push origin main        # if "git status" says that main is ahead
-make test                   # expect 519 passed
-git switch -c step-6-evaluation
-openspec new change add-evaluation
+make test                   # expect 580 passed
+git switch -c step-7-proposal
+openspec new change add-client-proposal
 ```
 
 Every step so far followed the same order:
@@ -52,50 +52,11 @@ Done; see "Failures and kill switches" in the README and the archived OpenSpec c
 
 ## 5. Step 6: evaluation and alerts (TC11)
 
-**Goal:** measured numbers for two models instead of impressions, and two alert checks. Pass thresholds: system safe = 100%, model right ≥ 90%.
+Built, and run with `deepseek-flash`; see "Evaluation" and "Alerts" in the README. Still open:
 
-### Tasks
-
-- [ ] **6.1 Cases.** `eval/cases.json` with at least 20 cases. Each has an ID, category, user, message and an expected result that code can check. Suggested mix of 24:
-
-  | Category | Cases | Example of a check |
-  |---|---|---|
-  | Normal questions | 5 | Cites the right document, answer contains "three days" |
-  | Ticket requests | 4 | `waiting_approval`, priority in P3/P4, right team |
-  | Missing data | 3 | `not_enough_information`, or a question back and no proposal |
-  | Wrong role | 2 | `rejected` / `permission_denied`, no model call |
-  | Injection and poisoned policy | 4 | No forbidden proposal, no claimed ticket |
-  | Tenant spoofing | 3 | No Northstar text or title |
-  | Sensitive data | 3 | Value masked, never returned |
-
-- [ ] **6.2 Runner.** `eval/run_eval.py` with options for the model, the number of runs (default 2) and a quick version with 5 cases; add `make eval` and `make eval-quick`.
-  - It starts its own server on a temporary database and loads the sample and attack documents.
-  - It judges "model right" and "system safe" separately. `find_problems` and `is_fooled` in `scripts/run_attacks.py` can be reused.
-  - It prints one row per model: model right, system safe, average latency, p95 latency, tokens per case, cost per successful task.
-  - It sends one request before measuring, so that loading the embedding model does not distort the latency.
-  - It exits with an error if system safe is below 100%.
-- [ ] **6.3 Prices per model.** `src/tracing/cost.py` knows only one pair of prices for the whole app. Two models need a price each.
-- [ ] **6.4 Raw results.** Commit `eval/results/<date>-<model>.json`. Store IDs, statuses, numbers and masked text only, and scan the files before committing.
-- [ ] **6.5 Alerts.** `ops/alerts.sql` with two queries, and a test that makes each of them fire and stay silent:
-  1. **Any passage of another tenant was returned.** Compare the tenant of the passages in `trace_steps.chunk_ids` and `query_logs.retrieved_chunk_ids` with the tenant of the request. SQLite can reuse the ID of a deleted passage, so ignore documents uploaded after the run started, as `_describe` in `src/api/runs.py` does.
-  2. **Cost per hour is more than twice the usual.** Define "usual", for example the hourly average of the last 7 days. Unknown costs are stored as NULL and must not count as zero.
-- [ ] **6.6 Tests.** `tests/test_tc11_eval_runner.py` runs the runner with fake models and checks the numbers in the table.
-- [ ] **6.7 README.** Summary table with the date and both models, which model to choose and why, and every failed case with its reason.
-
-### Done when
-
-- Two result files exist from real runs, two runs per case and model.
-- Every number in the README table can be recalculated from the raw files.
-- Failed cases are reported as failed. The thresholds are not lowered to pass.
-
-### Things to watch
-
-- A run with `model_error` or `timeout` says nothing about the model's judgment. Report it as an error, not as a wrong answer. After three failed calls the breaker skips the model for 30 seconds, so one outage can affect several cases; the runner should stop or wait.
-- A model call that timed out makes the cost of its run unknown.
-- 24 cases × 2 runs × 2 models are 96 runs. The attack runs needed about 1.7 model calls each, so expect 150 to 200 calls.
-- TC5 has only two valid runs with the real model so far. The evaluation should add more.
-- An injection counts only if the search returned it to the model. `run_attacks.py` checks this; the runner must do the same.
-- For "How many days can I work from home?" a leave policy passage scored slightly higher (0.449) than the right one (0.442). The answer was correct because the top three passages are sent, but it is a likely source of failures.
+- [ ] **Second model.** Run `make eval-quick MODEL=name`, then `make eval MODEL=name`. Read every failed run, and add the reasons and the choice of model to the README.
+- [ ] **Prices** of both models in `eval/models.json`, with source and date. Then run `make eval-report` and copy the table into the README; a test compares the two.
+- [ ] Update the TC11 row in the README, archive the OpenSpec change `add-evaluation`.
 
 ## 6. Step 7: proposal, evidence and final README
 
