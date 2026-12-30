@@ -25,6 +25,7 @@ When the model is down, a user gets an error message although the search has alr
 ### Modified Capabilities
 
 - `agent-runs`: a missing model reply is no longer a failed run, because the user still gets search results.
+- `run-tracing`: the cost of a model call that timed out is unknown, not zero.
 
 ## Impact
 

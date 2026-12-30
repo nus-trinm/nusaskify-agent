@@ -6,6 +6,7 @@ import sqlite3
 import uuid
 
 from src import db
+from src.resilience import switches
 
 
 class TicketError(Exception):
@@ -18,6 +19,8 @@ class TicketError(Exception):
 
 def create_ticket(idempotency_key, *, tenant_id, requested_by, title, priority, assignee):
     """Create a ticket and return its ID. The same key always returns the same ticket."""
+    if switches.ticket_system_down():
+        raise TicketError('ticket_system_unavailable')
     try:
         with db.connect() as conn:
             conn.execute('''INSERT INTO tickets(id,idempotency_key,tenant_id,requested_by,title,priority,assignee,created_at)

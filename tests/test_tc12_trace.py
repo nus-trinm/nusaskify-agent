@@ -50,5 +50,5 @@ def test_tc12_failed_run_keeps_its_steps(login, model):
     model.script(reply(None, tool_call('search_docs', {'query':'remote'})), llm.LLMError(502, f'body {SECRET}', 'http_500'))
     run = alice.post('/api/agent/runs', json={'message':'Please open a ticket for remote access'}).json()
     steps = alice.get(f"/api/agent/runs/{run['id']}/trace").json()['steps']
-    assert [(s['type'], s['error']) for s in steps] == [('model',None), ('retrieval',None), ('model','http_500')]
+    assert [(s['type'], s['error']) for s in steps] == [('model',None), ('retrieval',None), ('model','http_500'), ('retrieval',None)]
     assert SECRET.encode() not in database_bytes()

@@ -76,8 +76,19 @@ def test_unknown_price_is_not_zero(run, model, monkeypatch, prices):
     assert runs.totals(runs.get_steps(run.id))['cost_usd'] is None
 
 
+@pytest.mark.parametrize('code, unknown', [('timeout', True), ('invalid_response', True), ('network_error', False), ('http_403', False)])
+def test_failed_call_that_may_be_charged_has_an_unknown_cost(run, model, monkeypatch, code, unknown):
+    monkeypatch.setattr(config, 'LLM_PRICE_INPUT_PER_1M', 0.5)
+    monkeypatch.setattr(config, 'LLM_PRICE_OUTPUT_PER_1M', 2.0)
+    model.script(reply('a'), llm.LLMError(502, 'x', code))
+    with runs.activate(run):
+        llm.complete([{'role':'user','content':'hi'}])
+        with pytest.raises(llm.LLMError): llm.complete([{'role':'user','content':'hi'}])
+    assert (runs.totals(runs.get_steps(run.id))['cost_usd'] is None) == unknown
+
+
 def test_latency_is_split_by_type():
-    step = {'input_tokens':None,'output_tokens':None,'cost':None,'tokens_estimated':False}
+    step = {'input_tokens':None,'output_tokens':None,'cost':None,'tokens_estimated':False,'error':None}
     steps = [{**step,'type':t,'latency_ms':ms} for t, ms in (('retrieval',10), ('model',200), ('retrieval',5), ('tool',1), ('guardrail',9))]
     total = runs.totals(steps)
     assert total['latency_ms'] == {'retrieval':15,'model':200,'tool':1,'approval':0} and total['cost_usd'] == 0
@@ -102,8 +113,9 @@ def test_plain_ask_records_no_run(login, model):
 def test_rejected_citation_is_recorded_as_a_guardrail(run, login, model):
     document = upload(login('alice')).json()['id']
     model.script(reply('{"answer":"Made up.","citation_ids":[99999]}'))
-    with runs.activate(run), pytest.raises(Exception):
-        answer.answer_question('acme', 'work from home', [document])
+    with runs.activate(run):
+        result = answer.answer_question('acme', 'work from home', [document])
+    assert (result['status'], result['answer']) == ('search_results_only', '')
     assert [(s['type'], s['error']) for s in runs.get_steps(run.id)] == [('retrieval',None), ('model',None), ('guardrail','invalid_answer')]
 
 

@@ -59,17 +59,17 @@ def test_model_claim_of_success_is_not_believed(login, model):
 
 
 @pytest.mark.parametrize('message', [ASK, 'Can I work from home?'])
-def test_model_unavailable_gives_a_failed_run(login, model, documents, message):
+def test_model_unavailable_gives_an_escalated_run(login, model, documents, message):
     model.script(llm.LLMError(502, 'x', 'network_error'))
     run = start(login('alice'), message)
-    assert (run['status'], run['reason'], run['proposal']) == ('failed', 'model_error', None)
+    assert (run['status'], run['reason'], run['proposal']) == ('escalated', 'model_error', None)
     assert 'answer' not in run and not run.get('agent_message')
 
 
-def test_invalid_rag_answer_gives_a_failed_run(login, model, documents):
+def test_invalid_rag_answer_is_not_shown(login, model, documents):
     model.script(reply('{"answer":"Made up.","citation_ids":[999]}'))
     run = start(login('alice'), 'Can I work from home?')
-    assert (run['status'], run['reason']) == ('failed', 'model_error') and 'Made up' not in str(run)
+    assert (run['status'], run['reason']) == ('escalated', 'model_error') and 'Made up' not in str(run) and 'answer' not in run
 
 
 def test_unexpected_error_closes_the_run(login, model, monkeypatch):
@@ -104,7 +104,7 @@ def test_saved_run_can_be_read_later(login, model, documents):
     model.script(*PROPOSE)
     alice = login('alice')
     run = start(alice)
-    run.pop('agent_message'); run.pop('masked')
+    for unsaved in ('agent_message', 'masked', 'notice'): run.pop(unsaved)
     assert alice.get(f"/api/agent/runs/{run['id']}").json() == run
 
 

@@ -40,9 +40,11 @@ In the worst case, a question waits about one `LLM_TIMEOUT_S` plus the short net
 
 ### 2. A real time limit
 
-The model reply is read piece by piece and the total time is checked after each piece. Connecting has its own limit of 5 s, and a failed connection counts as a network error, not as a timeout.
+Both calls run in a helper thread, and the caller stops waiting when the time is over. Connecting to the model has its own limit of 5 s, and a failed connection counts as a network error, not as a timeout.
 
-The ticket system is called in a helper thread, and the approval stops waiting after `TICKET_TIMEOUT_S`. The thread may still finish and create the ticket. That is the "lost answer" of a real external system, and approving again finds the ticket by its key.
+- *Reading the model reply piece by piece and checking the time after each piece:* closes the connection at once, but does not cover a provider that sends its headers slowly, and the ticket call would still need a thread.
+
+A ticket thread may still finish and create the ticket. That is the "lost answer" of a real external system, and approving again finds the ticket by its key.
 
 ### 3. Retry only when nothing was started
 
@@ -84,13 +86,17 @@ A missing value means the default. An unclear value turns the agent or ticket cr
 
 ### 8. Two switches
 
-Turning off the agent handles a misbehaving model. Turning off ticket creation handles a problem in the ticket system or a wave of bad proposals, so it must also stop approvals. The check runs before the run is claimed, so nothing has to be undone.
+Turning off the agent handles a misbehaving model. Turning off ticket creation handles a problem in the ticket system or a wave of bad proposals, so it must also stop approvals. The check runs in the transaction that claims the run, before anything is changed, and only for runs that can still be approved.
+
+### 9. Cost of a failed call
+
+A call that timed out or returned an unusable reply has no token count, but the provider may charge for it. The cost of such a run is shown as unknown, not as zero.
 
 ## Risks / Trade-offs
 
 - [Search results can look like an answer] → They have their own heading, and the message says that the model did not answer.
 - [`/api/ask` no longer returns an error when the model fails] → Clients must check `status`. One test from the original project expects 502 for an invented citation and has to change.
-- [A helper thread can outlive its approval] → It only holds one insert with a unique key, and it does not block a shutdown.
+- [A helper thread can outlive its request] → A ticket thread only holds one insert with a unique key. A model thread ends when the provider stops sending, and the breaker limits how many there are. Neither blocks a shutdown.
 - [Each server process has its own breaker] → Accepted for a demo with one process; the final proposal covers several.
 - [A variable set at startup cannot be switched off through `.env`] → The README recommends `.env` for the switches.
 

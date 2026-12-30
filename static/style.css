@@ -227,6 +227,7 @@ dd {
     margin: 0;
     overflow-wrap: anywhere;
 }
+#run-notice,
 #run-masked,
 #agent-message {
     border-left: 3px solid #d9a441;
@@ -260,4 +261,17 @@ td {
     display: flex;
     gap: 10px;
     margin-top: 16px;
+}
+main.single {
+    grid-template-columns: 1fr;
+    max-width: 860px;
+}
+.passage {
+    white-space: pre-wrap;
+    padding: 4px 12px;
+    border-left: 3px solid transparent;
+}
+.passage.marked {
+    background: #fdf6e7;
+    border-left-color: #d9a441;
 }

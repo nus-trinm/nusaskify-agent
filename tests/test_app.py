@@ -70,7 +70,8 @@ def test_invalid_model_citation_fails_closed(client, monkeypatch):
     doc=upload(client).json()['id']
     monkeypatch.setattr(llm,'llm_chat',lambda *args: '{"answer":"Made up", "citation_ids":[99999]}')
     result=client.post('/api/ask',json={'question':'work from home','document_ids':[doc]})
-    assert result.status_code==502 and 'citation' in result.json()['detail']
+    assert result.status_code==200 and 'Made up' not in result.text
+    assert (result.json()['status'], result.json()['answer'], result.json()['citations'])==('search_results_only','',[])
 
 
 def test_model_citation_with_chunk_prefix(client, monkeypatch):
