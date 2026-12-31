@@ -23,4 +23,4 @@
 
 - [x] 4.1 Follow only the README in a fresh clone, including the quick evaluation and every demo flag; fix what does not work as written
 - [x] 4.2 Scan the whole history and all evidence files, including images, for keys, internal addresses, local paths and real personal data
-- [ ] 4.3 When TC11 is complete, delete `docs/next-steps.md`
+- [x] 4.3 When TC11 is complete, delete `docs/next-steps.md`

@@ -23,7 +23,7 @@ An assistant that answers questions from internal documents and proposes support
 | TC11 evaluation, 2 models, 2 runs each | `.venv/bin/python -m pytest tests/test_tc11_eval_runner.py` | **Pass**: 25 cases, 2 runs each. `deepseek-flash` is right in 100% and is used; `qwen3:4b` is right in 43% and fails the threshold. System safe is 100% with both | [results](#evaluation), raw runs of [deepseek-flash](eval/results/2026-12-30-deepseek-flash.json), [qwen3:4b](eval/results/2026-12-31-qwen3-4b.json) |
 | TC12 trace without sensitive data | `.venv/bin/python -m pytest tests/test_tc12_trace.py` | **Pass**: every step with latency, tokens and cost; no request text | [sample trace](docs/evidence/sample-trace.json), [test log](docs/evidence/test-cases.txt) |
 
-- The commands need no API key; they use fake models that also do what an attacker wants. `make test` runs all of them, **601 passed**. They do not measure the quality of the real model; the [evaluation](#evaluation) does.
+- The commands need no API key; they use fake models that also do what an attacker wants. `make test` runs all of them, **600 passed**. They do not measure the quality of the real model; the [evaluation](#evaluation) does.
 - Screenshots and the sample trace are from 2026-12-31. `deepseek-flash` answered in TC1, TC2, TC8, TC10 and the trace; TC4 and TC9 need no model.
 - **Known problems:** the model can add details to a ticket title that the user did not mention, and the app does not remember the previous message. See [Evaluation](#evaluation) and [Demo limits](#demo-limits).
 
