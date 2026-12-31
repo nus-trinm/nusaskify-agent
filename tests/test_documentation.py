@@ -65,7 +65,7 @@ def test_evidence_holds_no_private_data():
             assert not PRIVATE.search(data), path.name
 
 
-@pytest.mark.parametrize('text', ['https://api.example.com/v1', 'key sk-abcdefgh12', '/Users/name/project', 'a.person@company.com', 'card 4111 1111 1111 1111'])
+@pytest.mark.parametrize('text', ['https://api.example.com/v1', 'key sk-abcdefgh12', '/Users/name/project', 'a.person@company.test', 'card 4111 1111 1111 1111'])
 def test_private_data_would_be_found(text):
     assert PRIVATE.search(text.encode())
 

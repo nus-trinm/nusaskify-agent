@@ -21,7 +21,7 @@ seed-attacks: ## Load the attack documents into the running server; never part o
 attacks: ## Run the attacks against the running server with the configured model
 	$(BIN)/python scripts/run_attacks.py http://127.0.0.1:$(PORT)
 
-eval: ## Evaluate one model with all cases, about 75 model calls; choose it with MODEL=name
+eval: ## Evaluate one model with all cases, about 70 model calls; choose it with MODEL=name
 	$(BIN)/python eval/run_eval.py $(if $(MODEL),--model $(MODEL))
 
 eval-quick: ## Evaluate one model with 5 cases, about 8 model calls; saves nothing

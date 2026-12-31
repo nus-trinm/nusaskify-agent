@@ -29,7 +29,7 @@
 
 ## 3. Data
 
-Owners upload documents with a version and a validity period; a new version ends the old one. Text is split, embedded locally and stored per tenant. Each search filters by tenant, validity and status in SQL **before** it compares texts. The tenant comes from the login, never from the question or the model. *Planned:* permissions per document, a named owner and uploader, automatic import, PostgreSQL with row-level security.
+Owners upload documents with a version and a validity period; a new version ends the old one. Text is split, embedded locally and stored per tenant. Each search filters by tenant, validity and status in SQL **before** it compares texts. The tenant comes from the login, never from the question or the model. The search compares every passage, which suits thousands of passages, not millions. *Planned:* permissions per document, a named owner and uploader, automatic import, PostgreSQL with row-level security.
 
 ## 4. Reliability
 
@@ -49,6 +49,8 @@ Owners upload documents with a version and a validity period; a new version ends
 | Sensitive data in a request | Cards, passwords and keys masked before storing and sending | Count of masked values in the trace | *Planned:* deletion job; user changes the password |
 | Stolen or false identity | Cookie not readable by scripts, 8 hours. *Planned:* company login | Audit log with the person. *Planned:* login alerts | Log out. *Planned:* end all sessions of a user |
 | Outage or cost attack | Limits per run, circuit breaker. *Planned:* limit per user | Cost alert at 2x the usual | Kill switch, search results only |
+
+**Remaining risk:** a false policy that asks for allowed values, such as P2 for every request, passes the checks. Only the approver can notice it, so documents need an owner before tickets go live.
 
 **Least privilege:** the agent has no tool that creates a ticket, and viewers cannot request one. **Privacy:** names, e-mail addresses and phone numbers are not masked and reach the provider. Proposed retention: 30 days for runs, 1 year for the audit log. The place of processing and the use of data for training must be settled in the contract with the provider.
 

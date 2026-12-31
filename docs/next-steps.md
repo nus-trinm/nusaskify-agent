@@ -1,6 +1,6 @@
 # Next steps
 
-Working notes for finishing the project, updated at the end of 2026-12-30. Delete this file before the final submission.
+Working notes for finishing the project, updated on 2026-12-31. Delete this file before the final submission.
 
 Items marked **Decide** need an answer in the proposal of that step. Everything called "suggested" is a starting point, not an agreed design.
 
@@ -13,12 +13,12 @@ Items marked **Decide** need an answer in the proposal of that step. Everything 
 | 3 | Ticket controls, approval, audit log | TC2, TC3, TC4 | Merged |
 | 4 | Attacks and masking | TC5, TC6, TC7, TC8 | Merged |
 | 5 | Failure handling | TC9, TC10 | Merged |
-| **6** | **Evaluation and alerts** | **TC11** | **On `step-6-evaluation`, pushed, not merged. Waits for a second model and its price** |
-| 7 | Proposal, architecture, evidence, final README | | Not started |
+| **6** | **Evaluation and alerts** | **TC11** | **On `step-6-evaluation`, not merged. Waits for a second model and its price** |
+| **7** | **Proposal, architecture, evidence, final README** | | **Done on `step-7-proposal`, which contains step 6. Not merged** |
 
 - `main` has steps 0 to 5 and passes 519 tests.
-- `step-6-evaluation` passes 580 tests. **This branch has the latest version of this file.**
-- The OpenSpec change `add-evaluation` is active; finished ones are in `openspec/changes/archive/`.
+- `step-7-proposal` passes 599 tests. **This branch has the latest version of this file.**
+- The OpenSpec changes `add-evaluation` and `add-client-proposal` are active; finished ones are in `openspec/changes/archive/`.
 
 ### Done on 2026-12-30
 
@@ -32,20 +32,12 @@ Items marked **Decide** need an answer in the proposal of that step. Everything 
 ## 2. Start here
 
 ```sh
-git switch step-6-evaluation && git status
-make test                   # expect 580 passed
+git switch step-7-proposal && git status
+make test                   # expect 599 passed
 make eval-report            # the saved evaluation table, no API key needed
 ```
 
-Then choose:
-
-- **A second model is available:** finish step 6, see [section 5](#5-step-6-evaluation-and-alerts-tc11). Merge it, then start step 7 from `main`.
-- **Not yet:** start step 7 from the step 6 branch, because it needs the evaluation results.
-
-  ```sh
-  git switch -c step-7-proposal
-  openspec new change add-client-proposal
-  ```
+When a second model is available, finish step 6 on this branch, see [section 5](#5-step-6-evaluation-and-alerts-tc11), then the last points of [section 6](#6-step-7-proposal-evidence-and-final-readme).
 
 Every step so far followed the same order:
 
@@ -89,47 +81,10 @@ If the prices of the gateway are internal, use the public prices of the provider
 
 ## 6. Step 7: proposal, evidence and final README
 
-**Goal:** a reviewer can check everything by reading one file or running one command, and the client gets an answer to "Can we go live?".
+Built; see [proposal.md](proposal.md), [architecture.md](architecture.md), [evidence/](evidence) and the README. Still open, after the second model was evaluated:
 
-### Numbers to use
-
-Measured with `deepseek-flash` on 2026-12-30, averages per request:
-
-| Request | Input tokens | Output tokens | Latency |
-|---|---|---|---|
-| Question (RAG) | 208 | 86 | 1.8 s |
-| Ticket request (agent) | 1,818 | 281 | 5.8 s |
-
-The monthly cost follows from these, the prices, and an assumed share of ticket requests. The sample documents are short, so real documents will need more input tokens per question.
-
-### Tasks
-
-- [ ] **7.1 `docs/proposal.md`, at most 3 pages.** Cover:
-  - **Problem and scope:** the user's job, cost of a wrong answer, assumptions, non-goals, questions for the client.
-  - **Pattern:** what is RAG, tool calling, workflow or agent, and why nothing simpler is enough.
-  - **Data:** ingestion, versions, permissions, tenant isolation.
-  - **Reliability:** validation, citations, stop conditions, fallback, escalation.
-  - **Security:** data flow with trust boundaries, assets and attackers; for each threat one preventive, detective and recovery control; personal data, retention and where the provider stores data.
-  - **Evaluation:** cases, thresholds, feedback after launch.
-  - **Operations:** sync, streaming or queue per request type; cache and what its key contains; versions and rollback of prompt, model, tools and documents; metrics; alerts.
-  - **Cost:** monthly estimate for an assumed volume such as 2,000 questions a day, from the tokens measured in step 6; cost per successful task.
-  - **Roadmap:** the smallest first release, then what each later one adds and the condition to move on.
-- [ ] **7.2 `docs/architecture.md`.** One Mermaid diagram of the production system that marks timeouts, retry, queue, cache with its key, fallback, versions and the path when parts fail.
-- [ ] **7.3 `docs/evidence/`.** `sample-trace.json` exported from a real run with an approval, plus logs or screenshots for the failure paths. Use invented data only and scan the files.
-- [ ] **7.4 README.** Move the results table to the top and add an evidence column with links, one row for each of TC1 to TC12. Link the proposal, architecture, evaluation and attack table. State the choice of framework and why.
-- [ ] **7.5 Clean check.** Clone the repo into a new folder and follow only the README: setup, start, seed, tests, quick evaluation and every demo flag.
-- [ ] **7.6 Final scan** of the whole history, then delete this file.
-- [ ] **7.7 Submit.** Invite the reviewer to the GitHub repo.
-
-### Limits the proposal must be honest about
-
-- 100% in the evaluation comes from eight short documents and two almost identical runs per case.
-- The model can add details to a ticket title that the user did not mention, see section 1.
-- The login has no password. SSO is needed before any real use.
-- Names, e-mail addresses and phone numbers are not masked.
-- A poisoned policy that uses allowed values can only be caught by the approver, and there is no record of who uploaded a document.
-- The search compares every passage in Python, which suits small data only.
-- Runs, sessions and the audit log are in one SQLite file, and restart recovery assumes a single server process.
-- Routing understands clear English requests only.
-- Each request is handled on its own; a reply such as "P3" to a question from the agent has no effect.
-- Old data is never deleted; there are no retention rules.
+- [ ] Section 6 of the proposal says that a second model has not been compared yet. Update it, and the fallback in the roadmap if the choice of model changes.
+- [ ] README: evaluation table, choice of model, TC11 row. A test checks that TC11 is a pass only with results of two models.
+- [ ] Archive `add-evaluation`, then `add-client-proposal`. Merge once.
+- [ ] Final scan of the whole history, then delete this file.
+- [ ] Invite the reviewer to the GitHub repo.

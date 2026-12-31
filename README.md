@@ -37,7 +37,7 @@ make setup
 make run                 # http://127.0.0.1:8000, or: make run PORT=8001
 ```
 
-In a second terminal:
+In a second terminal, with the same `PORT=` if you changed it:
 
 ```sh
 make seed                # 5 sample documents of two tenants
@@ -53,7 +53,7 @@ Choose **alice** and ask `How many days can I work from home?` or `Please open a
 | `make eval` | Full evaluation of one model | about 70 |
 | `make eval-report` | Table of the saved results | none |
 | `make attacks` | Attacks against the running server | about 40 |
-| `make alerts` | The two alert checks | none |
+| `make alerts` | The two alert checks. Ends with an error if one fires, also if `LLM_PRICE_*` is not set in `.env` and the cost cannot be judged | none |
 
 ### Demo flags
 
