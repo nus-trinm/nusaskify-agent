@@ -1,13 +1,7 @@
 """Shared fixtures: a temporary database, fake models, logged-in clients and real server processes."""
 import json
-import os
 import re
-import socket
-import subprocess
-import sys
 import threading
-import time
-from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -15,6 +9,7 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
+from scripts.local_server import local_server
 from src import config, db, llm, main
 from src.rag import embedding
 from src.resilience.breaker import CircuitBreaker
@@ -61,6 +56,7 @@ def anonymous(tmp_path, monkeypatch):
     monkeypatch.setattr(config, 'SESSION_TTL_HOURS', 8.0)
     monkeypatch.setattr(config, 'SESSION_COOKIE_SECURE', False)
     monkeypatch.setattr(config, 'LLM_MODEL', 'test-model')
+    monkeypatch.setattr(config, 'LLM_REASONING_EFFORT', '')
     monkeypatch.setattr(config, 'AGENT_MAX_TURNS', 5)
     monkeypatch.setattr(config, 'AGENT_TIMEOUT_S', 60.0)
     monkeypatch.setattr(config, 'AGENT_TOKEN_BUDGET', 8000)
@@ -175,29 +171,10 @@ def model_server():
     server.server_close()
 
 
-@contextmanager
 def running_server(database, model_url, output=None, **settings):
-    """Run the app in its own process and kill it at the end, as a crash would. `output` receives its log."""
-    with socket.socket() as s:
-        s.bind(('127.0.0.1', 0))
-        port=s.getsockname()[1]
-    env={**os.environ, 'DATABASE_PATH':str(database), 'LLM_BASE_URL':model_url, 'LLM_API_KEY':'test', 'NO_PROXY':'127.0.0.1',
-         'AGENT_ENABLED':'true', 'TICKET_CREATION_ENABLED':'true', 'FAKE_MODEL_TIMEOUT':'0', 'TICKET_SYSTEM_DOWN':'0', **settings}
-    process=subprocess.Popen([sys.executable, '-m', 'uvicorn', 'src.main:app', '--host', '127.0.0.1', '--port', str(port), '--log-level', 'trace' if output else 'warning'],
-                             cwd=config.ROOT, env=env, stdout=output, stderr=output)
-    try:
-        url, deadline=f'http://127.0.0.1:{port}', time.monotonic() + 30
-        while True:
-            assert process.poll() is None and time.monotonic() < deadline, 'the server did not start'
-            try:
-                httpx.get(url, trust_env=False)
-                break
-            except httpx.TransportError:
-                time.sleep(0.05)
-        yield url
-    finally:
-        process.kill()
-        process.wait()
+    """Run the app in its own process with a fake chat API. `output` receives its log."""
+    return local_server(database, output, 'trace' if output else 'warning', 30,
+                        **{'LLM_BASE_URL':model_url, 'LLM_API_KEY':'test', 'NO_PROXY':'127.0.0.1', **settings})
 
 
 def login_http(url, username):

@@ -50,7 +50,7 @@ def test_retrieval_scope_version_and_citations(client, carol):
     assert carol.get('/api/documents').json()[0]['id']==other
     with database.connect() as db:
         assert db.execute('select valid_to from documents where id=?',(old,)).fetchone()[0]=='2024-12-31'
-        assert db.execute('select count(*) from query_logs').fetchone()[0]==3
+        assert [r[0] for r in db.execute('select status from query_logs order by id')]==['search','answered','not_enough_information','not_enough_information']
 
 
 def test_upload_validation_pdf_and_cascade(client):

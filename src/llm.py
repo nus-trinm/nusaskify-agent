@@ -58,6 +58,8 @@ def complete(messages, *, tools=None, json_mode=False, max_tokens=None, timeout=
         payload['tools'] = tools
     if max_tokens is not None:
         payload['max_tokens'] = max_tokens
+    if config.LLM_REASONING_EFFORT:
+        payload['reasoning_effort'] = config.LLM_REASONING_EFFORT
     deadline = None if timeout is None else time.monotonic() + timeout
 
     def attempt():

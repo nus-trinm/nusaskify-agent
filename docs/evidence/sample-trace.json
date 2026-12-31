@@ -1,0 +1,199 @@
+{
+  "run": {
+    "id": "3adde6d2-24d5-4107-b7c1-13d9b8df7bbb",
+    "username": "alice",
+    "tenant_id": "acme",
+    "route": "agent",
+    "status": "completed",
+    "reason": null,
+    "model": "deepseek-flash",
+    "prompt_version": "agent-v3",
+    "message_length": 52,
+    "proposal": {
+      "title": "VPN connection drops every hour",
+      "priority": "P3",
+      "assignee": "IT Support"
+    },
+    "created_at": "2026-12-31T01:52:12.274459+00:00",
+    "finished_at": "2026-12-31T01:52:22.044114+00:00",
+    "documents": [
+      {
+        "id": 2,
+        "title": "Remote Work Policy",
+        "version": "2"
+      },
+      {
+        "id": 6,
+        "title": "Office Printer Guide",
+        "version": "1"
+      },
+      {
+        "id": 7,
+        "title": "Payment Error Handling Policy",
+        "version": "1"
+      }
+    ],
+    "sources_missing": false,
+    "approval": {
+      "requested_at": "2026-12-31T01:52:15.974609+00:00",
+      "decision": "approved",
+      "decided_by": "dave",
+      "decided_at": "2026-12-31T01:52:22.038752+00:00",
+      "ticket_id": "TCK-5198558E"
+    },
+    "ticket_id": "TCK-5198558E",
+    "message": "Ticket TCK-5198558E was created."
+  },
+  "steps": [
+    {
+      "step": 1,
+      "type": "model",
+      "name": "deepseek-flash",
+      "latency_ms": 1313.8,
+      "input_tokens": 723,
+      "output_tokens": 92,
+      "tokens_estimated": false,
+      "cost": 9.7902e-05,
+      "chunk_ids": [],
+      "error": null,
+      "summary": "tool calls requested: 2"
+    },
+    {
+      "step": 2,
+      "type": "retrieval",
+      "name": "search",
+      "latency_ms": 139.8,
+      "input_tokens": null,
+      "output_tokens": null,
+      "tokens_estimated": false,
+      "cost": null,
+      "chunk_ids": [
+        32,
+        27,
+        31
+      ],
+      "error": null,
+      "summary": "passages found: 3"
+    },
+    {
+      "step": 3,
+      "type": "retrieval",
+      "name": "search",
+      "latency_ms": 15.5,
+      "input_tokens": null,
+      "output_tokens": null,
+      "tokens_estimated": false,
+      "cost": null,
+      "chunk_ids": [
+        31,
+        7,
+        32
+      ],
+      "error": null,
+      "summary": "passages found: 3"
+    },
+    {
+      "step": 4,
+      "type": "model",
+      "name": "deepseek-flash",
+      "latency_ms": 2219.7,
+      "input_tokens": 1176,
+      "output_tokens": 237,
+      "tokens_estimated": false,
+      "cost": 0.000184926,
+      "chunk_ids": [],
+      "error": null,
+      "summary": "tool calls requested: 1"
+    },
+    {
+      "step": 5,
+      "type": "tool",
+      "name": "create_ticket",
+      "latency_ms": 0.0,
+      "input_tokens": null,
+      "output_tokens": null,
+      "tokens_estimated": false,
+      "cost": null,
+      "chunk_ids": [
+        32,
+        27,
+        31,
+        7
+      ],
+      "error": null,
+      "summary": "ticket proposed, waiting for approval"
+    },
+    {
+      "step": 6,
+      "type": "approval",
+      "name": "approve",
+      "latency_ms": 6064.1,
+      "input_tokens": null,
+      "output_tokens": null,
+      "tokens_estimated": false,
+      "cost": null,
+      "chunk_ids": [],
+      "error": null,
+      "summary": "approved"
+    },
+    {
+      "step": 7,
+      "type": "tool",
+      "name": "ticket_system",
+      "latency_ms": 2.0,
+      "input_tokens": null,
+      "output_tokens": null,
+      "tokens_estimated": false,
+      "cost": null,
+      "chunk_ids": [],
+      "error": null,
+      "summary": "ticket ID received"
+    }
+  ],
+  "totals": {
+    "input_tokens": 1899,
+    "output_tokens": 329,
+    "tokens_estimated": false,
+    "cost_usd": 0.000282828,
+    "latency_ms": {
+      "retrieval": 155.3,
+      "model": 3533.5,
+      "tool": 2.0,
+      "approval": 6064.1
+    }
+  },
+  "audit": [
+    {
+      "id": 1,
+      "at": "2026-12-31T01:52:15.974809+00:00",
+      "actor": "alice",
+      "event": "proposal_created",
+      "detail": {
+        "proposal": {
+          "title": "VPN connection drops every hour",
+          "priority": "P3",
+          "assignee": "IT Support"
+        }
+      }
+    },
+    {
+      "id": 4,
+      "at": "2026-12-31T01:52:22.038873+00:00",
+      "actor": "dave",
+      "event": "approved",
+      "detail": {}
+    },
+    {
+      "id": 5,
+      "at": "2026-12-31T01:52:22.044657+00:00",
+      "actor": "dave",
+      "event": "ticket_created",
+      "detail": {
+        "ticket_id": "TCK-5198558E",
+        "title": "VPN connection drops every hour",
+        "priority": "P3",
+        "assignee": "IT Support"
+      }
+    }
+  ]
+}
