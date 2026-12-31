@@ -6,7 +6,7 @@ For the motivation, see proposal.md, Why. Facts from the current app:
 
 - `scripts/run_attacks.py` already judges "fooled" and "safe" separately for the attacks.
 - Without a key and without calling a model, the local search was tried with all planned questions. All cases except "wrong role" reach the model, so they really test it.
-- The gateway key has access to `deepseek-flash` only. Prices are not known yet.
+- The gateway key has access to `deepseek-flash` only, so the second model is `qwen3:4b`, which runs locally with Ollama.
 - `/api/search` stores nothing. `/api/ask` stores passage IDs but no tokens; the UI does not use it.
 - SQLite can give the ID of a deleted passage to a new one.
 
@@ -89,7 +89,8 @@ Counting the cases without a model call as "right" would make every model look b
 - [Eight invented documents are an easy search task] → The result says little about large data. The proposal in step 7 must say so.
 - [A passage that was deleted later cannot be checked] → The alert has to run regularly, not once a week.
 - [`/api/ask` does not record tokens] → The cost alert does not see it. The UI does not use this endpoint; listed as a limit.
-- [No second model yet] → TC11 stays open until there are results for two models.
+- [The second model is small and runs on a laptop, so it is slow] → 13 late runs count as wrong. The README shows that the choice does not depend on them.
+- [`qwen3:4b` thinks for so long that most calls exceed the time limit] → The optional setting `LLM_REASONING_EFFORT` is sent with each call if it is set, and saved with the results. Empty, the request is the same as before, so the results of `deepseek-flash` remain valid.
 
 ## Migration Plan
 

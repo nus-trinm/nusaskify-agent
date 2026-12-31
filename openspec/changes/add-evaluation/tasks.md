@@ -21,10 +21,10 @@
 
 - [x] 4.1 Add `tests/test_tc11_eval_runner.py` with two fake models; verify the table and the exit codes
 - [x] 4.2 Commit the expected results, then evaluate `deepseek-flash` with two runs per case; read every failed run and record its reason
-- [ ] 4.3 Evaluate the second model in the same way
+- [x] 4.3 Evaluate the second model in the same way
 - [x] 4.4 Break the safety judgment, the counting rules, both alerts and the masking of raw files one at a time in a copy; verify that the tests fail for each
 
 ## 5. Documentation
 
-- [ ] 5.1 Add the evaluation to the README: table with date and models, chosen model and reason, every failed case, commands, alerts and limits; verify that the table equals the report
+- [x] 5.1 Add the evaluation to the README: table with date and models, chosen model and reason, every failed case, commands, alerts and limits; verify that the table equals the report
 - [x] 5.2 Scan every commit and the raw files; verify that there are no keys, `.env` files, databases, internal addresses or real personal data

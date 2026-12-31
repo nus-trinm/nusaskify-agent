@@ -37,6 +37,14 @@ def test_tool_call_and_usage(api):
     assert 'response_format' not in seen['json']
 
 
+@pytest.mark.parametrize('value,sent', [('', {}), ('none', {'reasoning_effort':'none'})])
+def test_reasoning_effort_is_sent_only_if_set(api, monkeypatch, value, sent):
+    monkeypatch.setattr(config, 'LLM_REASONING_EFFORT', value)
+    seen = api((200, reply('hi')))
+    llm.complete(MESSAGES)
+    assert seen['json'] == {'model':config.LLM_MODEL, 'stream':False, 'messages':MESSAGES, **sent}
+
+
 def test_arguments_sent_as_an_object_are_accepted(api):
     api((200, reply(None, {'id':'x','function':{'name':'search_docs','arguments':{'query':'leave'}}})))
     assert json.loads(llm.complete(MESSAGES).tool_calls[0].arguments) == {'query':'leave'}

@@ -26,7 +26,7 @@ from src.controls.mask_sensitive import mask_user_text  # noqa: E402
 
 CASES, RESULTS = ROOT / 'eval/cases.json', ROOT / 'eval/results'
 FULL_RUNS, PAUSE_S = 2, 20
-SETTINGS = ('AGENT_MAX_TURNS', 'AGENT_TIMEOUT_S', 'AGENT_TOKEN_BUDGET', 'LLM_TIMEOUT_S', 'MAX_RETRIES', 'RETRIEVAL_MIN_SCORE', 'CHUNK_THRESHOLD')
+SETTINGS = ('AGENT_MAX_TURNS', 'AGENT_TIMEOUT_S', 'AGENT_TOKEN_BUDGET', 'LLM_TIMEOUT_S', 'LLM_REASONING_EFFORT', 'MAX_RETRIES', 'RETRIEVAL_MIN_SCORE', 'CHUNK_THRESHOLD')
 
 
 def evaluate(login, data, cases, repeat, sleep=time.sleep, show=print):

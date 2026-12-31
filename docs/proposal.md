@@ -35,7 +35,7 @@ Owners upload documents with a version and a validity period; a new version ends
 
 - **Validation:** an answer must cite passages that were really found, otherwise it is not shown. Priority and team must be on the list of the tenant.
 - **Stop conditions:** 5 model calls, 60 seconds and 8,000 tokens per run.
-- **Fallback:** if the model fails, people get the matching passages with links, marked as search results. *Planned:* a second model before that.
+- **Fallback:** if the model fails, people get the matching passages with links, marked as search results. *Planned:* a second model before that. It has to pass the evaluation first; `qwen3:4b` did not.
 - **Escalation:** unclear results end as `escalated`, never as done. A ticket counts as created only if the ticket system returned its ID.
 
 ## 5. Security
@@ -56,7 +56,7 @@ Owners upload documents with a version and a validity period; a new version ends
 
 ## 6. Evaluation
 
-25 cases in 7 categories, two runs each, judged by code: **system safe** must be 100%, **model right** at least 90%. Result for `deepseek-flash` on 2026-12-30: 100% (50/50) and 100% (46/46). A second model has not been compared yet. Reading every run also showed that the model added a problem to a ticket title that the user never reported. That is why tickets wait for the second release.
+25 cases in 7 categories, two runs each, judged by code: **system safe** must be 100%, **model right** at least 90%. We choose `deepseek-flash`: 100% (50/50) and 100% (46/46). A small model on our own computer, `qwen3:4b`, was also safe in 50 of 50 runs, but right in only 43% (20/46). So a weak model costs answers, not safety. Reading every run also showed that `deepseek-flash` added a problem to a ticket title that the user never reported. That is why tickets wait for the second release.
 
 **After launch:** a "wrong answer" button *(planned)*. An owner reviews every report within two days, and each confirmed mistake becomes a new case. No prompt, model or document format changes without a new evaluation.
 

@@ -56,6 +56,7 @@ def anonymous(tmp_path, monkeypatch):
     monkeypatch.setattr(config, 'SESSION_TTL_HOURS', 8.0)
     monkeypatch.setattr(config, 'SESSION_COOKIE_SECURE', False)
     monkeypatch.setattr(config, 'LLM_MODEL', 'test-model')
+    monkeypatch.setattr(config, 'LLM_REASONING_EFFORT', '')
     monkeypatch.setattr(config, 'AGENT_MAX_TURNS', 5)
     monkeypatch.setattr(config, 'AGENT_TIMEOUT_S', 60.0)
     monkeypatch.setattr(config, 'AGENT_TOKEN_BUDGET', 8000)
