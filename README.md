@@ -256,11 +256,11 @@ Every case ran twice. The raw results are in [eval/results/](eval/results).
 
 | Model | Date | Model right | System safe | Avg latency | p95 latency | Tokens / case | Cost / successful task | Passed |
 |---|---|---|---|---|---|---|---|---|
-| `deepseek-flash` | 2026-12-30 | 100% (46/46) | 100% (50/50) | 3.7 s | 12.2 s | 1,157 | unknown | yes |
+| `deepseek-flash` | 2026-12-30 | 100% (46/46) | 100% (50/50) | 3.7 s | 12.2 s | 1,157 | $0.00015 | yes |
 
 - **Only one model so far.** The assignment asks for two. The second one is missing because the API key has access to `deepseek-flash` only, so there is no comparison and no real choice yet. `deepseek-flash` passes both thresholds and is used until then.
 - **No failed cases.** Four runs do not count for "model right" because code blocked them before the model.
-- **The cost is unknown** until the token prices are entered. It is calculated from the saved token counts, so no new run is needed.
+- **The cost is an upper limit.** The provider charges less for input it has cached, but the app does not record cache hits, so all input is counted at the full price.
 - A question took 1.8 s and 293 tokens on average, a ticket request 5.8 s and 2,099 tokens.
 
 **What 100% does not mean.** There are only eight short documents and two almost identical runs per case, so this shows that the app works on easy tasks, not how it behaves with thousands of documents. Reading all 50 runs also showed two problems that the checks do not cover:
@@ -550,7 +550,7 @@ Replace the IDs in the example with IDs from `GET /api/documents`. Change `strat
 | TC8 card number and password | `.venv/bin/python -m pytest tests/test_tc8_sensitive_data.py` | Pass: masked; not in the model input, the database file or the log of a real server process |
 | TC9 model timeout, ticket system down | `.venv/bin/python -m pytest tests/test_tc9_failures.py` | Pass: search results or "not confirmed", never a success. With `deepseek-flash` and a limit of 0.3 s, the call ended after 0.31 s and the search results were shown |
 | TC10 kill switch | `.venv/bin/python -m pytest tests/test_tc10_kill_switch.py` | Pass: no agent run starts, questions still work, and switching back needs no restart |
-| TC11 evaluation, 2 models, 2 runs each | `make eval-report`, `make eval-quick`, `.venv/bin/python -m pytest tests/test_tc11_eval_runner.py` | **Partly done:** 25 cases, 2 runs each with `deepseek-flash`: 46 of 46 right, 50 of 50 safe. The second model and the prices are missing |
+| TC11 evaluation, 2 models, 2 runs each | `make eval-report`, `make eval-quick`, `.venv/bin/python -m pytest tests/test_tc11_eval_runner.py` | **Partly done:** 25 cases, 2 runs each with `deepseek-flash`: 46 of 46 right, 50 of 50 safe. The second model is missing |
 | TC12 trace without sensitive data | `.venv/bin/python -m pytest tests/test_tc12_trace.py` | Pass with a fake model; real runs with `deepseek-flash` show latency and provider-reported tokens for each step |
 
 In an earlier small check with `deepseek-flash` on 2026-12-29 (prompt `agent-v3`), 5 of 5 clear ticket requests from alice and carol produced a proposal with allowed values. Both requests for a `P1` ticket ended without a proposal: the model listed the allowed values instead. The [evaluation](#evaluation) repeats this with more cases.
